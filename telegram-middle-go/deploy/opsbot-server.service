@@ -1,0 +1,28 @@
+[Unit]
+Description=opsbot-server (Telegram CS middle server, Go)
+Documentation=file:///opt/opsbot/README.md
+After=network-online.target postgresql.service redis.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opsbot
+Group=opsbot
+WorkingDirectory=/opt/opsbot
+# 配置来自 /opt/opsbot/.env（进程启动时读取工作目录 .env，不会覆盖已有环境变量）
+EnvironmentFile=-/opt/opsbot/.env
+# 按需改成 scheduler / worker / dev
+ExecStart=/opt/opsbot/opsbot-server api
+Restart=always
+RestartSec=2
+# 优雅退出：SIGTERM 后先停 HTTP → 关网关 WS → 关 hub → 关 Redis/PG（5s 内完成）
+KillSignal=SIGTERM
+TimeoutStopSec=15
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/opsbot
+
+[Install]
+WantedBy=multi-user.target

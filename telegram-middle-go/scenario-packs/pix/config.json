@@ -1,0 +1,152 @@
+{
+  "eid": {
+    "conflict_edit_distance": 3,
+    "length": 32,
+    "match_tolerance": 2,
+    "max_lines": 3,
+    "no_join_if_first_line_gte": 30
+  },
+  "features": {
+    "ask_order": false,
+    "channel": false,
+    "fee": false,
+    "payout_receipt": false,
+    "query": false,
+    "rate": false,
+    "trx": true
+  },
+  "order_no": {
+    "exclude_regex": [
+      "^[0-9]{1,17}$",
+      "^55[0-9]{10,11}$",
+      "^[A-Za-z0-9_]{32}$",
+      "^(UQ|EQ)[A-Za-z0-9_-]{46}$",
+      "^[Tt][A-Za-z0-9]{33}$",
+      "^0[xX][0-9a-fA-F]{40}$",
+      "^(PO_|P_)"
+    ],
+    "max_len": 40,
+    "min_len": 8,
+    "numeric_regex": "^[0-9]{18,24}$",
+    "whitelist_prefixes": [
+      "TX",
+      "THRP",
+      "FO",
+      "pay_"
+    ]
+  },
+  "quick": {
+    "channel_groups": [
+      {
+        "active_reply": "正常",
+        "group_key": "channel_status",
+        "keywords": [
+          "银行有波动吗",
+          "通道正常吗",
+          "通道是否正常",
+          "还在波动吗",
+          "正常了吗",
+          "通道 正常么"
+        ],
+        "name": "通道状态/波动",
+        "presets": [
+          "正常",
+          "代收正常，代付波动",
+          "代收波动，代付正常",
+          "波动",
+          "维护"
+        ],
+        "priority": 10
+      },
+      {
+        "active_reply": "催促银行了",
+        "group_key": "channel_stuck",
+        "keywords": [
+          "卡单了",
+          "代付卡单怎么时候给解决",
+          "那么久么",
+          "这一笔什么情况",
+          "这笔看下能出吗",
+          "加急下",
+          "卡很久了",
+          "代付正常吗",
+          "出不了就退回",
+          "可以帮取消吗",
+          "代付卡单的加急处理下",
+          "代付卡单先处理下"
+        ],
+        "name": "卡单",
+        "presets": [
+          "催促银行了",
+          "好的"
+        ],
+        "priority": 30
+      },
+      {
+        "active_reply": "好的立即优化",
+        "group_key": "channel_success",
+        "keywords": [
+          "成功率麻烦都优化一下",
+          "成功率很低",
+          "成功率",
+          "代收成功率很低",
+          "优化下",
+          "充值成功率很低"
+        ],
+        "name": "成功率",
+        "presets": [
+          "好的立即优化"
+        ],
+        "priority": 20
+      }
+    ],
+    "commands": {
+      "cu": "/cu@OnepayBrNotifyBot",
+      "query": "/query",
+      "trx": "/trx"
+    },
+    "fee_keywords": [
+      "费率多少",
+      "费率更新",
+      "现在的价格是多少",
+      "当前费率",
+      "费率"
+    ],
+    "payout_failure_keywords": [
+      "提现/转账申请失败"
+    ],
+    "payout_success_keywords": [
+      "提现/转账申请成功"
+    ],
+    "rate_keywords": [
+      "下发汇率",
+      "汇率多少",
+      "汇率",
+      "usdt价格"
+    ],
+    "vip_keywords": [
+      "vip"
+    ]
+  },
+  "text": {
+    "collect_keywords": [
+      "代收"
+    ],
+    "intermediate_keywords": [
+      "请稍候",
+      "获取失败"
+    ],
+    "not_found_keywords": [
+      "未找到",
+      "不存在",
+      "找不到",
+      "无记录",
+      "未查询到",
+      "查询不到",
+      "查无此单"
+    ],
+    "payout_keywords": [
+      "代付"
+    ]
+  }
+}

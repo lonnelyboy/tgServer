@@ -1,0 +1,1 @@
+const E=["ACTIVE","PAUSED","FLOOD_PAUSED","BANNED"],T=["all","keyword","mention"],A=["REPLIED","SKIPPED","HUMAN","SHADOW","TIMEOUT","FAILED"],S=["PENDING","DISPATCHED","SENT","RETRY","FAILED","ABORTED"],D=["NORMAL","VIP"];export{E as A,A as L,S as O,D as R,T};

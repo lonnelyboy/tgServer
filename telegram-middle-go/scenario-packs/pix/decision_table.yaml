@@ -1,0 +1,189 @@
+version: 3
+name: opsbot-decision-table-pix
+# ============================================================================
+# 裁决真值表（表驱动，按书写顺序求值，命中即停；未命中 → default HUMAN）
+# 语法：when 为安全条件表达式，字段见 src/core/decision.ts 的 toEnv()。
+# 动作：REPLY | REPLY_WITH_FLOW | REPLY_WITH_TEXT | ASK_ORDER_NO | HUMAN | SKIP
+# 修改方式：直接改本文件即可（无需改代码）；改完跑 `npm test` 验证真值表用例。
+# ============================================================================
+
+templates:
+  ask_order_number: "请提供正确的订单号"
+  refunded: "退了"
+  bot_abnormal: "当前群内查询机器人存在异常，请稍后重试。"
+  not_received: "未收到"
+  incomplete_docs: "凭证不全"
+  no_refund: "没有退款"
+  corresponding: "对应"
+  not_corresponding: "不对应"
+  bank_flow: "{bank_flow}"
+  merchant_order_no: "{merchant_order_no}"
+
+rules:
+  - id: R01
+    when: "source == 'RefundAskOrderNumber'"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+    note: "图仅含 D 退款号，先要订单号"
+
+  - id: R02
+    when: "reply.kind == 'REFUNDED'"
+    action: REPLY
+    reply: refunded
+    note: "状态行含 REFUND，无论代收/代付/流水是否为 -"
+
+  - id: R03
+    when: "reply.kind == 'UNKNOWN'"
+    action:
+      if: "cfg.reply_bot_abnormal_enabled"
+      then: REPLY
+      else: HUMAN
+    reply: bot_abnormal
+    note: "解析失败、自相矛盾、中间态超时"
+
+  - id: R04
+    when: "reply.kind == 'NOT_FOUND' and source == 'BothFlows'"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+
+  - id: R05a
+    when: "reply.kind == 'NOT_FOUND' and image_confident == false and cfg.reply_blurry_enabled"
+    action: REPLY
+    reply: incomplete_docs
+
+  - id: R05b
+    when: "reply.kind == 'NOT_FOUND' and image_confident == false and not cfg.reply_blurry_enabled"
+    action: HUMAN
+    reason: "not_found_and_image_not_confident"
+
+  - id: R05c
+    when: "reply.kind == 'NOT_FOUND'"
+    action: REPLY
+    reply: not_received
+
+  - id: R06
+    when: "(reply.kind == 'FAILED' or reply.kind == 'PENDING') and source == 'BothFlows'"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+
+  - id: R07
+    when: "reply.kind == 'PENDING' and order_type != 'PAYOUT'"
+    action: REPLY
+    reply: not_received
+
+  - id: R08
+    when: "reply.kind == 'FAILED' or (reply.kind == 'PENDING' and order_type == 'PAYOUT')"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+
+  - id: R09a
+    when: "source == 'BothFlows' and reply.kind == 'FOUND' and reply.callback_ok == true"
+    action: REPLY
+    reply: no_refund
+
+  - id: R09b
+    when: "source == 'BothFlows' and reply.kind == 'FOUND' and reply.callback_ok == false"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+    todo_confirm: "原文『状态不明则 AskOrderNumber』——回调未成功统一按此处理，待业务确认"
+
+  - id: R10-0
+    when: "source == 'OrderNumber' and order_type == 'UNKNOWN'"
+    action: HUMAN
+    reason: "order_type_unknown"
+    todo_confirm: "订单类型无法判定时保守转人工，待业务确认"
+
+  - id: R10a
+    when: "source == 'OrderNumber' and image_state == 'ONLY_D' and order_type == 'PAYOUT'"
+    action: REPLY
+    reply: no_refund
+
+  - id: R10b
+    when: "source == 'OrderNumber' and image_state == 'ONLY_D' and order_type == 'COLLECT'"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+
+  - id: R10c
+    when: "source == 'OrderNumber' and image_state in ('NONE', 'UNREADABLE') and order_type == 'PAYOUT'"
+    action: REPLY
+    reply: no_refund
+
+  - id: R10d
+    when: "source == 'OrderNumber' and image_state in ('NONE', 'UNREADABLE') and order_type == 'COLLECT' and reply.bank_flow != ''"
+    action: REPLY_WITH_FLOW
+    reply: bank_flow
+
+  - id: R10e
+    when: "source == 'OrderNumber' and image_state in ('NONE', 'UNREADABLE') and order_type == 'COLLECT' and reply.bank_flow == ''"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+
+  - id: R10f
+    when: "source == 'OrderNumber' and image_state == 'HAS_E' and order_type == 'PAYOUT'"
+    action: REPLY
+    reply: no_refund
+
+  - id: R10g
+    when: "source == 'OrderNumber' and image_state == 'HAS_E' and order_type == 'COLLECT' and reply.bank_flow == ''"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+
+  - id: R10h1
+    when: "source == 'OrderNumber' and image_state == 'HAS_E' and order_type == 'COLLECT' and reply.bank_flow != '' and eid_match == 'MATCH'"
+    action: REPLY
+    reply: corresponding
+
+  - id: R10h2
+    when: "source == 'OrderNumber' and image_state == 'HAS_E' and order_type == 'COLLECT' and reply.bank_flow != '' and eid_match == 'MISMATCH_CONFIDENT'"
+    action: REPLY
+    reply: not_corresponding
+
+  - id: R10h3
+    when: "source == 'OrderNumber' and image_state == 'HAS_E' and order_type == 'COLLECT' and reply.bank_flow != '' and eid_match == 'MISMATCH_UNSURE'"
+    action: REPLY_WITH_FLOW
+    reply: bank_flow
+
+  - id: R11-0
+    when: "source == 'RefundQuestion' and order_type == 'UNKNOWN'"
+    action: HUMAN
+    reason: "order_type_unknown"
+    todo_confirm: "同 R10-0"
+
+  - id: R11a
+    when: "source == 'RefundQuestion' and order_type == 'PAYOUT'"
+    action: REPLY
+    reply: no_refund
+
+  - id: R11b
+    when: "source == 'RefundQuestion' and order_type == 'COLLECT'"
+    action: ASK_ORDER_NO
+    reply: ask_order_number
+
+  - id: R12a
+    when: "source == 'BankFlow' and reply.merchant_order_no != ''"
+    action: REPLY_WITH_TEXT
+    reply: merchant_order_no
+
+  - id: R12b
+    when: "source == 'BankFlow' and reply.merchant_order_no == '' and reply.bank_flow != ''"
+    action: REPLY_WITH_FLOW
+    reply: bank_flow
+
+  - id: R12c
+    when: "source == 'BankFlow' and reply.merchant_order_no == '' and reply.bank_flow == ''"
+    action:
+      if: "cfg.reply_bot_abnormal_enabled"
+      then: REPLY
+      else: HUMAN
+    reply: bot_abnormal
+    todo_confirm: "Found 但商户单号与银行流水均为空时按原文『异常话术或 HUMAN』"
+
+default:
+  action: HUMAN
+  reason: "no_rule_matched"
+
+todo_confirm:
+  - id: IMG-01
+    question: "有图但未得到合法 E 号是否归入 UNREADABLE"
+  - id: MATCH-01
+    question: "同群多任务等待同参数回包的归属规则"

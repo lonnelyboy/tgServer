@@ -1,0 +1,18 @@
+# 话术模板（可按群在 tg_reply_templates 表覆盖；本文件是场景包默认值，用于离线/演示）
+ask_order_number: "请提供正确的订单号"
+refunded: "退了"
+bot_abnormal: "当前群内查询机器人存在异常，请稍后重试。"
+not_received: "未收到"
+incomplete_docs: "凭证不全"
+no_refund: "没有退款"
+corresponding: "对应"
+not_corresponding: "不对应"
+bank_flow: "{bank_flow}"
+merchant_order_no: "{merchant_order_no}"
+# ---- xmind 自动化脚本 v3 新增 ----
+payout_success_prompt: "请群内不低于两位 “确认下发”，我们安排即时出款，感谢理解"
+payout_failure_reason: "原因：{reason}"
+rate_reply: "今日雷亚尔（BRL）下发 USDT价格：{rate}"
+vip_rate_reply: "今日雷亚尔（BRL）下发 USDT价格：{rate}"
+fee_reply: "代收{collect}% 代付{payout}%"
+vip_fee_reply: "代收{collect}% 代付{payout}%"

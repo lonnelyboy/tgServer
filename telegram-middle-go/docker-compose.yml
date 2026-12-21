@@ -1,0 +1,98 @@
+# 一条命令拉起：PostgreSQL 16 + Redis 7 + api（启动前自动 migrate）+ scheduler + worker
+# 用法：
+#   cp .env.example .env   # 改成自己的密码 / token
+#   docker compose up -d --build
+# 接入：Telegram 侧是外部「真人账号转发端」（不在本 compose 内）：通过 WebSocket 连到 api 的 /v1/gateway/ws
+# （每账号一条连接 + 独立 token），实时发 event 帧、收 outbound 帧发送后回 ack 帧；HTTP 兜底 /v1/gateway/:accountId/*。
+# 管理后台：http://<host>:8080/admin/
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: opsbot
+      POSTGRES_PASSWORD: opsbot
+      POSTGRES_DB: opsbot
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsbot -d opsbot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://opsbot:opsbot@postgres:5432/opsbot
+      REDIS_URL: redis://redis:6379
+      HOST: 0.0.0.0
+      PORT: "8080"
+    command: ["sh", "-c", "/usr/local/bin/opsbot-server migrate && /usr/local/bin/opsbot-server api"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  scheduler:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://opsbot:opsbot@postgres:5432/opsbot
+      REDIS_URL: redis://redis:6379
+    command: ["opsbot-server", "scheduler"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 图片流水线（OCR/VLM → 自动发令）；需要 AI 时加 --profile ai 启动 ollama，并 `docker compose exec ollama ollama pull qwen2.5vl:7b`
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://opsbot:opsbot@postgres:5432/opsbot
+      REDIS_URL: redis://redis:6379
+      OLLAMA_URL: http://ollama:11434
+    command: ["opsbot-server", "worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    volumes:
+      - ollamadata:/root/.ollama
+    ports:
+      - "11434:11434"
+
+volumes:
+  pgdata:
+  redisdata:
+  ollamadata:

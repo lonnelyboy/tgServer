@@ -1,0 +1,21 @@
+# 构建产物
+/opsbot-server
+/opsbot-server.exe
+/server.exe
+/dist/
+*.exe
+*.test
+
+# 前端依赖（web/dist 由 vite 输出到 internal/web/dist，随仓库/镜像内嵌）
+web/node_modules/
+web/.vite/
+web/coverage/
+
+# 本地环境
+.env
+*.local
+
+# 本机嵌入式 Python / OCR 依赖（体积大）
+/tools/py312/
+/tools/get-pip.py
+/tools/python-embed.zip

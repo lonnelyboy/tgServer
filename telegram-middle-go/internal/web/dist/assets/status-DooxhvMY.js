@@ -1,0 +1,1 @@
+import{cs as a,r as n}from"./index-D7ERwQC2.js";const r=a("status",()=>{const s=n(null),u=n(null),c=n(null);function l(t){s.value=t}function o(t,e){u.value=t,c.value=e}return{killSwitch:s,accountsOnline:u,accountsTotal:c,setKillSwitch:l,setAccounts:o}});export{r as u};

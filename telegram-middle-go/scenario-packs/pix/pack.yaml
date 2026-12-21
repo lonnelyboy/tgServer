@@ -1,0 +1,10 @@
+name: PIX 支付运营客服
+id: pix
+version: 3.0.0
+description: 巴西 PIX 代收/代付/退款运营群场景包（订单号/流水号/回包解析/裁决表/Prompt/话术）
+channels: [telegram-shard]
+entry:
+  config: config.json
+  decision_table: decision_table.yaml
+  prompt: prompt/router_v2.txt
+  templates: templates.yaml

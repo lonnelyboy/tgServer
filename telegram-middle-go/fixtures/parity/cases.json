@@ -1,0 +1,2965 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "name": "decision/R01 仅D号先要订单号",
+   "kind": "decision",
+   "input": {
+    "source": "RefundAskOrderNumber"
+   }
+  },
+  {
+   "name": "decision/R02 已退款",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "REFUNDED"
+    }
+   }
+  },
+  {
+   "name": "decision/R03 未知+异常话术开",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "UNKNOWN"
+    }
+   }
+  },
+  {
+   "name": "decision/R03 未知+异常话术关",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "UNKNOWN"
+    },
+    "cfg": {
+     "replyBotAbnormalEnabled": false
+    }
+   }
+  },
+  {
+   "name": "decision/R04 双号未找到",
+   "kind": "decision",
+   "input": {
+    "source": "BothFlows",
+    "reply": {
+     "kind": "NOT_FOUND"
+    }
+   }
+  },
+  {
+   "name": "decision/R05a 未找到+图不自信+模糊话术开",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "NOT_FOUND"
+    },
+    "imageConfident": false,
+    "cfg": {
+     "replyBlurryEnabled": true
+    }
+   }
+  },
+  {
+   "name": "decision/R05b 未找到+图不自信+模糊话术关",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "NOT_FOUND"
+    },
+    "imageConfident": false,
+    "cfg": {
+     "replyBlurryEnabled": false
+    }
+   }
+  },
+  {
+   "name": "decision/R05c 未找到",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "NOT_FOUND"
+    }
+   }
+  },
+  {
+   "name": "decision/R06 双号失败",
+   "kind": "decision",
+   "input": {
+    "source": "BothFlows",
+    "reply": {
+     "kind": "FAILED"
+    }
+   }
+  },
+  {
+   "name": "decision/R07 待处理代收",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "PENDING"
+    },
+    "orderType": "COLLECT"
+   }
+  },
+  {
+   "name": "decision/R08 失败",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "FAILED"
+    }
+   }
+  },
+  {
+   "name": "decision/R08 待处理代付",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "PENDING"
+    },
+    "orderType": "PAYOUT"
+   }
+  },
+  {
+   "name": "decision/R09a 双号已找到回调成功",
+   "kind": "decision",
+   "input": {
+    "source": "BothFlows",
+    "reply": {
+     "kind": "FOUND",
+     "callbackOk": true
+    }
+   }
+  },
+  {
+   "name": "decision/R09b 双号已找到未回调",
+   "kind": "decision",
+   "input": {
+    "source": "BothFlows",
+    "reply": {
+     "kind": "FOUND",
+     "callbackOk": false
+    }
+   }
+  },
+  {
+   "name": "decision/R10-0 订单号+类型未知",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "orderType": "UNKNOWN"
+   }
+  },
+  {
+   "name": "decision/R10a 订单号+仅D+代付",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "ONLY_D",
+    "orderType": "PAYOUT"
+   }
+  },
+  {
+   "name": "decision/R10b 订单号+仅D+代收",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "ONLY_D",
+    "orderType": "COLLECT"
+   }
+  },
+  {
+   "name": "decision/R10c 订单号+无图+代付",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "NONE",
+    "orderType": "PAYOUT"
+   }
+  },
+  {
+   "name": "decision/R10d 订单号+不可读图+代收+有流水",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "UNREADABLE",
+    "orderType": "COLLECT",
+    "reply": {
+     "bankFlow": "E18236120202612150438s145daaa6f8"
+    }
+   }
+  },
+  {
+   "name": "decision/R10e 订单号+无图+代收+无流水",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "NONE",
+    "orderType": "COLLECT"
+   }
+  },
+  {
+   "name": "decision/R10f 订单号+有E图+代付",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "HAS_E",
+    "orderType": "PAYOUT"
+   }
+  },
+  {
+   "name": "decision/R10g 订单号+有E图+代收+无流水",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "HAS_E",
+    "orderType": "COLLECT"
+   }
+  },
+  {
+   "name": "decision/R10h1 一致",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "HAS_E",
+    "orderType": "COLLECT",
+    "eidMatch": "MATCH",
+    "reply": {
+     "bankFlow": "E18236120202612150438s145daaa6f8"
+    }
+   }
+  },
+  {
+   "name": "decision/R10h2 自信不一致",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "HAS_E",
+    "orderType": "COLLECT",
+    "eidMatch": "MISMATCH_CONFIDENT",
+    "reply": {
+     "bankFlow": "E18236120202612150438s145daaa6f8"
+    }
+   }
+  },
+  {
+   "name": "decision/R10h3 不自信不一致",
+   "kind": "decision",
+   "input": {
+    "source": "OrderNumber",
+    "imageState": "HAS_E",
+    "orderType": "COLLECT",
+    "eidMatch": "MISMATCH_UNSURE",
+    "reply": {
+     "bankFlow": "E18236120202612150438s145daaa6f8"
+    }
+   }
+  },
+  {
+   "name": "decision/R11-0 补单号+类型未知",
+   "kind": "decision",
+   "input": {
+    "source": "RefundQuestion",
+    "orderType": "UNKNOWN"
+   }
+  },
+  {
+   "name": "decision/R11a 补单号+代付",
+   "kind": "decision",
+   "input": {
+    "source": "RefundQuestion",
+    "orderType": "PAYOUT"
+   }
+  },
+  {
+   "name": "decision/R11b 补单号+代收",
+   "kind": "decision",
+   "input": {
+    "source": "RefundQuestion",
+    "orderType": "COLLECT"
+   }
+  },
+  {
+   "name": "decision/R12a /trx 有商户单号",
+   "kind": "decision",
+   "input": {
+    "source": "BankFlow",
+    "reply": {
+     "merchantOrderNo": "408411304269713408"
+    }
+   }
+  },
+  {
+   "name": "decision/R12b /trx 有银行流水",
+   "kind": "decision",
+   "input": {
+    "source": "BankFlow",
+    "reply": {
+     "bankFlow": "E18236120202612150438s145daaa6f8"
+    }
+   }
+  },
+  {
+   "name": "decision/R12c /trx 两字段皆空+异常话术开",
+   "kind": "decision",
+   "input": {
+    "source": "BankFlow"
+   }
+  },
+  {
+   "name": "decision/R12c /trx 两字段皆空+异常话术关",
+   "kind": "decision",
+   "input": {
+    "source": "BankFlow",
+    "cfg": {
+     "replyBotAbnormalEnabled": false
+    }
+   }
+  },
+  {
+   "name": "decision/DEFAULT 无规则命中",
+   "kind": "decision",
+   "input": {}
+  },
+  {
+   "name": "decision/R03 未知+回调成功=真 仍未知",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "UNKNOWN",
+     "callbackOk": true
+    }
+   }
+  },
+  {
+   "name": "decision/R05a 未找到+不自信+模糊话术开+有流水",
+   "kind": "decision",
+   "input": {
+    "reply": {
+     "kind": "NOT_FOUND",
+     "bankFlow": "E18236120202612150438s145daaa6f8"
+    },
+    "imageConfident": false,
+    "cfg": {
+     "replyBlurryEnabled": true
+    }
+   }
+  },
+  {
+   "name": "decision/R12a 商户单号+bankFlow 双字段",
+   "kind": "decision",
+   "input": {
+    "source": "BankFlow",
+    "reply": {
+     "bankFlow": "E18236120202612150438s145daaa6f8",
+     "merchantOrderNo": "408411304269713408"
+    }
+   }
+  },
+  {
+   "name": "reply_parse/FOUND+回调成功+代收",
+   "kind": "reply_parse",
+   "input": {
+    "text": "商户单号：TX12345678\n银行流水：E18236120202612150438s145daaa6f8\n订单状态：回调成功\n订单类型：代收"
+   }
+  },
+  {
+   "name": "reply_parse/REFUNDED优先+剥离括号",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：REFUNDED [退款成功]\n订单类型：代付\n银行流水：-"
+   }
+  },
+  {
+   "name": "reply_parse/FAILED不误触发PENDING",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：FAILED\n失败原因：PENDING 超时\n订单类型：代收"
+   }
+  },
+  {
+   "name": "reply_parse/PENDING+代付",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：PENDING\n订单类型：代付"
+   }
+  },
+  {
+   "name": "reply_parse/NOT_FOUND关键词",
+   "kind": "reply_parse",
+   "input": {
+    "text": "未找到该订单"
+   }
+  },
+  {
+   "name": "reply_parse/自相矛盾notFound+字段",
+   "kind": "reply_parse",
+   "input": {
+    "text": "未查询到该订单\n商户单号：TX12345678"
+   }
+  },
+  {
+   "name": "reply_parse/中间态请稍候",
+   "kind": "reply_parse",
+   "input": {
+    "text": "请稍候，正在查询…"
+   }
+  },
+  {
+   "name": "reply_parse/中间态获取失败",
+   "kind": "reply_parse",
+   "input": {
+    "text": "获取失败，请重试"
+   }
+  },
+  {
+   "name": "reply_parse/值在下一行",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态:\n回调成功\n订单类型:\n代收\n商户单号:\nTX12345678"
+   }
+  },
+  {
+   "name": "reply_parse/横线或提示词为空",
+   "kind": "reply_parse",
+   "input": {
+    "text": "商户单号：- \n银行流水：未回传\n订单状态：FOUND"
+   }
+  },
+  {
+   "name": "reply_parse/普通消息无信号",
+   "kind": "reply_parse",
+   "input": {
+    "text": "你好，这是一条普通消息"
+   }
+  },
+  {
+   "name": "reply_parse/订单类型未知",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：PENDING\n订单类型：其他"
+   }
+  },
+  {
+   "name": "reply_parse/全角字母数字NFKC",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：ＰＥＮＤＩＮＧ\n订单类型：代付"
+   }
+  },
+  {
+   "name": "reply_parse/商户订单号别名+失败原因",
+   "kind": "reply_parse",
+   "input": {
+    "text": "商户订单号：TX87654321\n银行流水号：E18236120202612150438s145daaa6f8\n订单状态：FAILED\n失败原因：余额不足"
+   }
+  },
+  {
+   "name": "reply_parse/冒号后换行遇到下一个字段",
+   "kind": "reply_parse",
+   "input": {
+    "text": "商户单号：\n订单状态：FOUND"
+   }
+  },
+  {
+   "name": "reply_parse/CRLF换行",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：FOUND\r\n订单类型：代收\r\n商户单号：TX11112222"
+   }
+  },
+  {
+   "name": "reply_parse/括号备注命中但仍可取其他字段",
+   "kind": "reply_parse",
+   "input": {
+    "text": "商户单号：[备注] TX12345678\n银行流水：[未回传]\n订单状态：FOUND"
+   }
+  },
+  {
+   "name": "reply_parse/空文本",
+   "kind": "reply_parse",
+   "input": {
+    "text": ""
+   }
+  },
+  {
+   "name": "reply_parse/多行失败原因在次行",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：FAILED\n失败原因：\n余额不足\n订单类型：代付"
+   }
+  },
+  {
+   "name": "reply_parse/回调成功英文状态",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：CALLBACK OK 回调成功\n订单类型：代收"
+   }
+  },
+  {
+   "name": "reply_parse/状态全角冒号",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：PENDING\n订单类型：代付\n商户单号：TX12345678"
+   }
+  },
+  {
+   "name": "reply_parse/值前导冒号",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态：：回调成功\n订单类型：代收"
+   }
+  },
+  {
+   "name": "reply_parse/订单状态带空格",
+   "kind": "reply_parse",
+   "input": {
+    "text": "订单状态 : FOUND\n订单类型\t: 代付"
+   }
+  },
+  {
+   "name": "order_no/标签优先",
+   "kind": "order_no",
+   "input": {
+    "text": "TX12345678 请查一下 订单号：THRP87654321"
+   }
+  },
+  {
+   "name": "order_no/全角冒号",
+   "kind": "order_no",
+   "input": {
+    "text": "订单号：TX12345678"
+   }
+  },
+  {
+   "name": "order_no/手机号",
+   "kind": "order_no",
+   "input": {
+    "text": "电话 5511987654321 请回电"
+   }
+  },
+  {
+   "name": "order_no/CPF",
+   "kind": "order_no",
+   "input": {
+    "text": "CPF 12345678901"
+   }
+  },
+  {
+   "name": "order_no/CNPJ",
+   "kind": "order_no",
+   "input": {
+    "text": "CNPJ 12345678000199"
+   }
+  },
+  {
+   "name": "order_no/纯数字金额",
+   "kind": "order_no",
+   "input": {
+    "text": "金额 123456789"
+   }
+  },
+  {
+   "name": "order_no/钱包地址",
+   "kind": "order_no",
+   "input": {
+    "text": "UQAbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl"
+   }
+  },
+  {
+   "name": "order_no/0x地址",
+   "kind": "order_no",
+   "input": {
+    "text": "0x1234567890abcdef1234567890abcdef12345678"
+   }
+  },
+  {
+   "name": "order_no/PIX流水",
+   "kind": "order_no",
+   "input": {
+    "text": "E18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "order_no/平台前缀",
+   "kind": "order_no",
+   "input": {
+    "text": "PO_12345678 P_12345678"
+   }
+  },
+  {
+   "name": "order_no/pay前缀",
+   "kind": "order_no",
+   "input": {
+    "text": "pay_abc12345"
+   }
+  },
+  {
+   "name": "order_no/无数字token",
+   "kind": "order_no",
+   "input": {
+    "text": "TXabcdefgh"
+   }
+  },
+  {
+   "name": "order_no/21位纯数字",
+   "kind": "order_no",
+   "input": {
+    "text": "这个图片对应的单号 210880125020484498137"
+   }
+  },
+  {
+   "name": "order_no/21位纯数字单独",
+   "kind": "order_no",
+   "input": {
+    "text": "210503325050058423826"
+   }
+  },
+  {
+   "name": "order_no/THRP长单号",
+   "kind": "order_no",
+   "input": {
+    "text": "THRP1789262387856606001783317"
+   }
+  },
+  {
+   "name": "order_no/忽略大小写去重",
+   "kind": "order_no",
+   "input": {
+    "text": "TX1234abcd tx1234ABCD TX1234abcd"
+   }
+  },
+  {
+   "name": "order_no/多候选",
+   "kind": "order_no",
+   "input": {
+    "text": "TX12345678 THRP87654321"
+   }
+  },
+  {
+   "name": "order_no/全角订单号",
+   "kind": "order_no",
+   "input": {
+    "text": "订单号：ＴＸ１２３４５６７８"
+   }
+  },
+  {
+   "name": "order_no/商户订单号标签",
+   "kind": "order_no",
+   "input": {
+    "text": "商户订单号：FO99887766"
+   }
+  },
+  {
+   "name": "order_no/商户单号标签+逗号",
+   "kind": "order_no",
+   "input": {
+    "text": "商户单号:THRP12345678，谢谢"
+   }
+  },
+  {
+   "name": "order_no/exists-命中",
+   "kind": "order_no",
+   "input": {
+    "text": "请查 订单号：tx12345678 谢谢",
+    "orderNo": "TX12345678"
+   }
+  },
+  {
+   "name": "order_no/exists-未命中",
+   "kind": "order_no",
+   "input": {
+    "text": "请查 订单号：TX12345678",
+    "orderNo": "TX99999999"
+   }
+  },
+  {
+   "name": "order_no/exists-手机号",
+   "kind": "order_no",
+   "input": {
+    "text": "电话 5511987654321",
+    "orderNo": "5511987654321"
+   }
+  },
+  {
+   "name": "order_no/exists-全角原文",
+   "kind": "order_no",
+   "input": {
+    "text": "订单号：ＴＸ１２３４５６７８",
+    "orderNo": "TX12345678"
+   }
+  },
+  {
+   "name": "order_no/tokens合法性",
+   "kind": "order_no",
+   "input": {
+    "text": "",
+    "tokens": [
+     "TX12345",
+     "TX12345678",
+     "TX 12345678",
+     "/query12345",
+     "210880125020484498137",
+     "THRP1789262387856606001783317",
+     "pay_abc12345",
+     "TXabcdefgh",
+     "5511987654321",
+     "12345678901",
+     "PO_12345678",
+     "E18236120202612150438s145daaa6f8",
+     "0x1234567890abcdef1234567890abcdef12345678",
+     "UQAbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl"
+    ]
+   }
+  },
+  {
+   "name": "eid_validate/合法E",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/合法D",
+   "kind": "eid_validate",
+   "input": {
+    "value": "D18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/短31",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120202612150438s145daaa6f"
+   }
+  },
+  {
+   "name": "eid_validate/前缀X",
+   "kind": "eid_validate",
+   "input": {
+    "value": "X18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/月13",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120202613150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/时24",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120202612152438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/年2019",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120201912150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/分60",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120202612150460s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/日00",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120202612000438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/年2100",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120210012150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/小写d",
+   "kind": "eid_validate",
+   "input": {
+    "value": "d18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_validate/空串",
+   "kind": "eid_validate",
+   "input": {
+    "value": ""
+   }
+  },
+  {
+   "name": "eid_validate/超长33",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236120202612150438s145daaa6f8a"
+   }
+  },
+  {
+   "name": "eid_validate/机构号含横线",
+   "kind": "eid_validate",
+   "input": {
+    "value": "E18236-20202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_find/两个",
+   "kind": "eid_find",
+   "input": {
+    "text": "银行流水 E18236120202612150438s145daaa6f8 退款 D18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_find/前后字母数字",
+   "kind": "eid_find",
+   "input": {
+    "text": "XE18236120202612150438s145daaa6f8Y"
+   }
+  },
+  {
+   "name": "eid_find/短串",
+   "kind": "eid_find",
+   "input": {
+    "text": "E123"
+   }
+  },
+  {
+   "name": "eid_find/中文相邻",
+   "kind": "eid_find",
+   "input": {
+    "text": "流水：E18236120202612150438s145daaa6f8，请查"
+   }
+  },
+  {
+   "name": "eid_find/无效时间字段",
+   "kind": "eid_find",
+   "input": {
+    "text": "E18236120202613150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_find/两个紧邻",
+   "kind": "eid_find",
+   "input": {
+    "text": "E18236120202612150438s145daaa6f8D18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_find/前面下划线",
+   "kind": "eid_find",
+   "input": {
+    "text": "_E18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_find/前面短横",
+   "kind": "eid_find",
+   "input": {
+    "text": "-E18236120202612150438s145daaa6f8-"
+   }
+  },
+  {
+   "name": "eid_find/D后面跟数字",
+   "kind": "eid_find",
+   "input": {
+    "text": "D18236120202612150438s145daaa6f89"
+   }
+  },
+  {
+   "name": "eid_find/重复出现",
+   "kind": "eid_find",
+   "input": {
+    "text": "E18236120202612150438s145daaa6f8 E18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_find/小写e",
+   "kind": "eid_find",
+   "input": {
+    "text": "e18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_distance/相同",
+   "kind": "eid_distance",
+   "input": {
+    "a": "E18236120202612150438s145daaa6f8",
+    "b": "E18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_distance/s折叠为5",
+   "kind": "eid_distance",
+   "input": {
+    "a": "E18236120202612150438s145daaa6f8",
+    "b": "E182361202026121504385145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_distance/s改为7",
+   "kind": "eid_distance",
+   "input": {
+    "a": "E18236120202612150438s145daaa6f8",
+    "b": "E182361202026121504387145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_distance/E与D",
+   "kind": "eid_distance",
+   "input": {
+    "a": "E18236120202612150438s145daaa6f8",
+    "b": "D18236120202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "eid_distance/O0Il1",
+   "kind": "eid_distance",
+   "input": {
+    "a": "O0Il1",
+    "b": "00111"
+   }
+  },
+  {
+   "name": "eid_distance/abc空",
+   "kind": "eid_distance",
+   "input": {
+    "a": "abc",
+    "b": ""
+   }
+  },
+  {
+   "name": "eid_distance/空abc",
+   "kind": "eid_distance",
+   "input": {
+    "a": "",
+    "b": "abc"
+   }
+  },
+  {
+   "name": "eid_distance/kitten",
+   "kind": "eid_distance",
+   "input": {
+    "a": "kitten",
+    "b": "sitting"
+   }
+  },
+  {
+   "name": "eid_distance/空空",
+   "kind": "eid_distance",
+   "input": {
+    "a": "",
+    "b": ""
+   }
+  },
+  {
+   "name": "eid_distance/全形近",
+   "kind": "eid_distance",
+   "input": {
+    "a": "O0Il1|ZzSsGgBb",
+    "b": "0011122555668"
+   }
+  },
+  {
+   "name": "eid_conflict/近似1",
+   "kind": "eid_conflict",
+   "input": {
+    "eids": [
+     "E18236120202612150438s145daaa6f8",
+     "E18236120202612150438s145daaa6f9"
+    ]
+   }
+  },
+  {
+   "name": "eid_conflict/远3",
+   "kind": "eid_conflict",
+   "input": {
+    "eids": [
+     "E18236120202612150438s145daaa6f8",
+     "E99999920202612150438s145daaa6f8"
+    ]
+   }
+  },
+  {
+   "name": "eid_conflict/E与D",
+   "kind": "eid_conflict",
+   "input": {
+    "eids": [
+     "E18236120202612150438s145daaa6f8",
+     "D18236120202612150438s145daaa6f8"
+    ]
+   }
+  },
+  {
+   "name": "eid_conflict/相同",
+   "kind": "eid_conflict",
+   "input": {
+    "eids": [
+     "E18236120202612150438s145daaa6f8",
+     "E18236120202612150438s145daaa6f8"
+    ]
+   }
+  },
+  {
+   "name": "eid_conflict/空",
+   "kind": "eid_conflict",
+   "input": {
+    "eids": []
+   }
+  },
+  {
+   "name": "eid_conflict/远3+近似",
+   "kind": "eid_conflict",
+   "input": {
+    "eids": [
+     "E18236120202612150438s145daaa6f8",
+     "E99999920202612150438s145daaa6f8",
+     "E18236120202612150438s145daaa6f9"
+    ]
+   }
+  },
+  {
+   "name": "eid_match/相同",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "E18236120202612150438s145daaa6f8",
+    "botBankFlow": "E18236120202612150438s145daaa6f8",
+    "imageConfident": true
+   }
+  },
+  {
+   "name": "eid_match/diff3自信",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "E18236120202612150438s145daaa6f8",
+    "botBankFlow": "E18236120202612150438s145daaabc",
+    "imageConfident": true
+   }
+  },
+  {
+   "name": "eid_match/diff3不自信",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "E18236120202612150438s145daaa6f8",
+    "botBankFlow": "E18236120202612150438s145daaabc",
+    "imageConfident": false
+   }
+  },
+  {
+   "name": "eid_match/空图号",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "",
+    "botBankFlow": "E18236120202612150438s145daaa6f8",
+    "imageConfident": true
+   }
+  },
+  {
+   "name": "eid_match/空流水",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "E18236120202612150438s145daaa6f8",
+    "botBankFlow": "",
+    "imageConfident": false
+   }
+  },
+  {
+   "name": "eid_match/折叠后一致",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "E182361202026121504385145daaa6f8",
+    "botBankFlow": "E18236120202612150438s145daaa6f8",
+    "imageConfident": true
+   }
+  },
+  {
+   "name": "eid_match/边界2位差",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "E18236120202612150438s145daaa6f8",
+    "botBankFlow": "E182361202026121504387145daaa6f9",
+    "imageConfident": true
+   }
+  },
+  {
+   "name": "eid_match/边界3位差",
+   "kind": "eid_match",
+   "input": {
+    "imageEid": "E18236120202612150438s145daaa6f8",
+    "botBankFlow": "E182361202026121504387145daaa6f7",
+    "imageConfident": true
+   }
+  },
+  {
+   "name": "eid_join/首行30-32位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 30,
+    "eidLength": 32
+   }
+  },
+  {
+   "name": "eid_join/首行29-32位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 29,
+    "eidLength": 32
+   }
+  },
+  {
+   "name": "eid_join/首行31-32位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 31,
+    "eidLength": 32
+   }
+  },
+  {
+   "name": "eid_join/首行32-32位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 32,
+    "eidLength": 32
+   }
+  },
+  {
+   "name": "eid_join/首行null-32位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": null,
+    "eidLength": 32
+   }
+  },
+  {
+   "name": "eid_join/首行10-12位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 10,
+    "eidLength": 12
+   }
+  },
+  {
+   "name": "eid_join/首行31-31位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 31,
+    "eidLength": 31
+   }
+  },
+  {
+   "name": "eid_join/首行30-30位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 30,
+    "eidLength": 30
+   }
+  },
+  {
+   "name": "eid_join/首行0-32位",
+   "kind": "eid_join",
+   "input": {
+    "firstLineLen": 0,
+    "eidLength": 32
+   }
+  },
+  {
+   "name": "quick_intent/下发汇率多少#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "下发汇率多少",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/vip汇率多少#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "vip汇率多少",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/汇率多少#vip群",
+   "kind": "quick_intent",
+   "input": {
+    "text": "汇率多少",
+    "vipGroup": true
+   }
+  },
+  {
+   "name": "quick_intent/VIP 汇率是多少?#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "VIP 汇率是多少?",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/费率多少#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "费率多少",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/费率更新#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "费率更新",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/现在的价格是多少？#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "现在的价格是多少？",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/当前费率#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "当前费率",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/费率有变化吗#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "费率有变化吗",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/银行有波动吗？#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "银行有波动吗？",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/通道正常吗？#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "通道正常吗？",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/通道是否正常？#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "通道是否正常？",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/还在波动吗#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "还在波动吗",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/正常了吗#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "正常了吗",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/通道 正常么？#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "通道 正常么？",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/卡单了#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "卡单了",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/代付卡单怎么时候给解决#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "代付卡单怎么时候给解决",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/那么久么#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "那么久么",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/这一笔什么情况#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "这一笔什么情况",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/这笔看下能出吗#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "这笔看下能出吗",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/加急下#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "加急下",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/卡很久了#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "卡很久了",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/代付正常吗#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "代付正常吗",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/出不了就退回#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "出不了就退回",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/可以帮取消吗#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "可以帮取消吗",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/代付卡单的加急处理下#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "代付卡单的加急处理下",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/代付卡单先处理下#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "代付卡单先处理下",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/成功率麻烦都优化一下#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "成功率麻烦都优化一下",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/成功率很低#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "成功率很低",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/成功率#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "成功率",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/代收成功率很低#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "代收成功率很低",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/优化下#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "优化下",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/充值成功率很低#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "充值成功率很低",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/你好#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "你好",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/今天天气不错#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "今天天气不错",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/空#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "quick_intent/代付正常吗#vip群",
+   "kind": "quick_intent",
+   "input": {
+    "text": "代付正常吗",
+    "vipGroup": true
+   }
+  },
+  {
+   "name": "quick_intent/费率多少 vip#普通",
+   "kind": "quick_intent",
+   "input": {
+    "text": "费率多少 vip",
+    "vipGroup": false
+   }
+  },
+  {
+   "name": "normalize_match/\"通道 正常么？\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "通道 正常么？"
+   }
+  },
+  {
+   "name": "normalize_match/\"VIP 汇率是多少?\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "VIP 汇率是多少?"
+   }
+  },
+  {
+   "name": "normalize_match/\"ＵＳＤＴ　价格！\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "ＵＳＤＴ　价格！"
+   }
+  },
+  {
+   "name": "normalize_match/\"a\\tb\\nc。d\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "a\tb\nc。d"
+   }
+  },
+  {
+   "name": "normalize_match/\"（测试）【通道】「正常」《完毕》\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "（测试）【通道】「正常」《完毕》"
+   }
+  },
+  {
+   "name": "normalize_match/\"你好～世界\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "你好～世界"
+   }
+  },
+  {
+   "name": "normalize_match/\"  \"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "  "
+   }
+  },
+  {
+   "name": "normalize_match/\"“引号”‘单引’\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "“引号”‘单引’"
+   }
+  },
+  {
+   "name": "normalize_match/\"a-b_c\"",
+   "kind": "normalize_match",
+   "input": {
+    "text": "a-b_c"
+   }
+  },
+  {
+   "name": "guardrails/query_order 合法",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_order",
+     "order_no": "TX12345678"
+    },
+    "userText": "订单号：TX12345678 帮忙查下"
+   }
+  },
+  {
+   "name": "guardrails/query_order 幻觉",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_order",
+     "order_no": "TX99999999"
+    },
+    "userText": "订单号：TX12345678"
+   }
+  },
+  {
+   "name": "guardrails/query_order 手机号",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_order",
+     "order_no": "5511987654321"
+    },
+    "userText": "电话 5511987654321"
+   }
+  },
+  {
+   "name": "guardrails/query_order 含空白被trim",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_order",
+     "order_no": "  TX12345678  "
+    },
+    "userText": "TX12345678"
+   }
+  },
+  {
+   "name": "guardrails/query_order 全角原文",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_order",
+     "order_no": "TX12345678"
+    },
+    "userText": "订单号：ＴＸ１２３４５６７８"
+   }
+  },
+  {
+   "name": "guardrails/query_trx 合法E",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32
+   }
+  },
+  {
+   "name": "guardrails/query_trx 仅D纠偏",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "refund_eid": "D18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32
+   }
+  },
+  {
+   "name": "guardrails/query_trx E123非法",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E123"
+    }
+   }
+  },
+  {
+   "name": "guardrails/query_trx E位给了D号",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "D18236120202612150438s145daaa6f8"
+    }
+   }
+  },
+  {
+   "name": "guardrails/query_trx D位给了E号",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "refund_eid": "E18236120202612150438s145daaa6f8"
+    }
+   }
+  },
+  {
+   "name": "guardrails/折行铁律 首行30",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 30
+   }
+  },
+  {
+   "name": "guardrails/折行铁律 首行31",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 31
+   }
+  },
+  {
+   "name": "guardrails/折行铁律 首行29",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 29
+   }
+  },
+  {
+   "name": "guardrails/OCR远",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32,
+    "ocrCandidateEid": "E99999920202612150438s145daaa6f8"
+   }
+  },
+  {
+   "name": "guardrails/OCR形近折叠",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32,
+    "ocrCandidateEid": "E182361202026121504385145daaa6f8"
+   }
+  },
+  {
+   "name": "guardrails/OCR候选非法不拦",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32,
+    "ocrCandidateEid": "E123"
+   }
+  },
+  {
+   "name": "guardrails/OCR边界2位差",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32,
+    "ocrCandidateEid": "E182361202026121504387145daaa6f9"
+   }
+  },
+  {
+   "name": "guardrails/OCR边界3位差",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32,
+    "ocrCandidateEid": "E182361202026121504387145daaa6f7"
+   }
+  },
+  {
+   "name": "guardrails/OCR候选与D号比对",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "refund_eid": "D18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32,
+    "ocrCandidateEid": "D182361202026121504385145daaa6f8"
+   }
+  },
+  {
+   "name": "guardrails/枚举doc_type非法",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "weird",
+     "intent": "query_order",
+     "order_no": "TX12345678"
+    },
+    "userText": "TX12345678"
+   }
+  },
+  {
+   "name": "guardrails/枚举intent非法",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "bogus"
+    },
+    "userText": ""
+   }
+  },
+  {
+   "name": "guardrails/空抽取",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {},
+    "userText": ""
+   }
+  },
+  {
+   "name": "guardrails/human无违规",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "human"
+    },
+    "userText": ""
+   }
+  },
+  {
+   "name": "guardrails/skip无违规",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "text_only",
+     "intent": "skip",
+     "uncertain_reason": "no_order"
+    },
+    "userText": "今天天气不错"
+   }
+  },
+  {
+   "name": "guardrails/payment非法+refund有效D纠偏",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E123",
+     "refund_eid": "D18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32
+   }
+  },
+  {
+   "name": "guardrails/payment与refund都有效",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8",
+     "refund_eid": "D18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32
+   }
+  },
+  {
+   "name": "guardrails/ocrLineLen null + EID",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": null
+   }
+  },
+  {
+   "name": "guardrails/ocrCandidateEid null",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": "query_trx",
+     "payment_eid": "E18236120202612150438s145daaa6f8"
+    },
+    "ocrLineLen": 32,
+    "ocrCandidateEid": null
+   }
+  },
+  {
+   "name": "guardrails/intent带空白",
+   "kind": "guardrails",
+   "input": {
+    "extraction": {
+     "doc_type": "pix_receipt",
+     "intent": " query_order ",
+     "order_no": "TX12345678"
+    },
+    "userText": "TX12345678"
+   }
+  },
+  {
+   "name": "payout_receipt/成功回执",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请成功\n商户名称：van\n商户编号：11427\n转账类型：USDT 转账\n订单金额：28,025.00 (BRL)\n可用余额：12,345.67 (BRL)\n申请时间：2026-12-17 10:23:45\n提现账户：TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE"
+   }
+  },
+  {
+   "name": "payout_receipt/失败回执",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败\n商户名称：van\n商户编号：11427\n转账类型：USDT 转账\n订单金额：28,025.00 (BRL)\n原因：U地址未备案\n申请时间：2026-12-17 10:23:45"
+   }
+  },
+  {
+   "name": "payout_receipt/全角冒号原因",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败\n原因：余额不足"
+   }
+  },
+  {
+   "name": "payout_receipt/占位横线",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败\n原因：-\n商户名称：van"
+   }
+  },
+  {
+   "name": "payout_receipt/无关文本1",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "你好，在吗"
+   }
+  },
+  {
+   "name": "payout_receipt/无关文本2",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "订单号：TX12345678 帮忙查一下"
+   }
+  },
+  {
+   "name": "payout_receipt/仅标题失败",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败"
+   }
+  },
+  {
+   "name": "payout_receipt/成功优先于失败",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请成功\n提现/转账申请失败\n原因：x"
+   }
+  },
+  {
+   "name": "payout_receipt/全角数字NFKC",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败\n原因：余额不足\n订单金额：１２３.００"
+   }
+  },
+  {
+   "name": "payout_receipt/未知标签忽略",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败\n原因：限额\n随便字段：abc"
+   }
+  },
+  {
+   "name": "payout_receipt/重复标签取首个",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败\n原因：第一个\n原因：第二个"
+   }
+  },
+  {
+   "name": "payout_receipt/CRLF",
+   "kind": "payout_receipt",
+   "input": {
+    "text": "提现/转账申请失败\r\n原因：余额不足"
+   }
+  },
+  {
+   "name": "cu_rate/标准样例",
+   "kind": "cu_rate",
+   "input": {
+    "text": "USDT价格\n今日雷亚尔（BRL）下发 USDT价格：5.605\n以上报价仅供参考"
+   }
+  },
+  {
+   "name": "cu_rate/下发无空格",
+   "kind": "cu_rate",
+   "input": {
+    "text": "下发USDT价格: 5.603"
+   }
+  },
+  {
+   "name": "cu_rate/下发空格变体",
+   "kind": "cu_rate",
+   "input": {
+    "text": "下发 USDT 价格：5.6"
+   }
+  },
+  {
+   "name": "cu_rate/通用模式",
+   "kind": "cu_rate",
+   "input": {
+    "text": "USDT价格：5.61"
+   }
+  },
+  {
+   "name": "cu_rate/查询失败",
+   "kind": "cu_rate",
+   "input": {
+    "text": "查询失败，请稍后再试"
+   }
+  },
+  {
+   "name": "cu_rate/空串",
+   "kind": "cu_rate",
+   "input": {
+    "text": ""
+   }
+  },
+  {
+   "name": "cu_rate/占位横线",
+   "kind": "cu_rate",
+   "input": {
+    "text": "USDT价格：--"
+   }
+  },
+  {
+   "name": "cu_rate/两条取首个",
+   "kind": "cu_rate",
+   "input": {
+    "text": "今日雷亚尔（BRL）下发 USDT价格：5.605\nUSDT价格：5.7"
+   }
+  },
+  {
+   "name": "cu_rate/小写usdt",
+   "kind": "cu_rate",
+   "input": {
+    "text": "usdt价格：5.5"
+   }
+  },
+  {
+   "name": "cu_rate/四位小数",
+   "kind": "cu_rate",
+   "input": {
+    "text": "下发usdt 价格:5.6050"
+   }
+  },
+  {
+   "name": "cu_rate/全角冒号数字",
+   "kind": "cu_rate",
+   "input": {
+    "text": "下发USDT价格：５.６０５"
+   }
+  },
+  {
+   "name": "cu_rate/只有整数",
+   "kind": "cu_rate",
+   "input": {
+    "text": "USDT价格：6"
+   }
+  },
+  {
+   "name": "render/费率数字",
+   "kind": "render",
+   "input": {
+    "template": "代收{collect}% 代付{payout}%",
+    "vars": {
+     "collect": 3.2,
+     "payout": 1
+    }
+   }
+  },
+  {
+   "name": "render/费率字符串",
+   "kind": "render",
+   "input": {
+    "template": "代收{collect}% 代付{payout}%",
+    "vars": {
+     "collect": "3",
+     "payout": "1"
+    }
+   }
+  },
+  {
+   "name": "render/原因",
+   "kind": "render",
+   "input": {
+    "template": "原因：{reason}",
+    "vars": {
+     "reason": "U地址未备案"
+    }
+   }
+  },
+  {
+   "name": "render/缺变量保持原样",
+   "kind": "render",
+   "input": {
+    "template": "原因：{reason}",
+    "vars": {}
+   }
+  },
+  {
+   "name": "render/变量null保持原样",
+   "kind": "render",
+   "input": {
+    "template": "原因：{reason}",
+    "vars": {
+     "reason": null
+    }
+   }
+  },
+  {
+   "name": "render/同变量两次",
+   "kind": "render",
+   "input": {
+    "template": "原因：{reason} {reason}",
+    "vars": {
+     "reason": "A"
+    }
+   }
+  },
+  {
+   "name": "render/bank_flow",
+   "kind": "render",
+   "input": {
+    "template": "{bank_flow}",
+    "vars": {
+     "bank_flow": "E123"
+    }
+   }
+  },
+  {
+   "name": "render/汇率",
+   "kind": "render",
+   "input": {
+    "template": "今日雷亚尔（BRL）下发 USDT价格：{rate}",
+    "vars": {
+     "rate": "5.603"
+    }
+   }
+  },
+  {
+   "name": "render/未知占位符",
+   "kind": "render",
+   "input": {
+    "template": "{unknown_key}-{a1_b}",
+    "vars": {
+     "a1_b": "x"
+    }
+   }
+  },
+  {
+   "name": "render/非法占位符不替换",
+   "kind": "render",
+   "input": {
+    "template": "no placeholders {} {a-b} {中文}",
+    "vars": {
+     "中文": "x"
+    }
+   }
+  },
+  {
+   "name": "render/无占位符",
+   "kind": "render",
+   "input": {
+    "template": "没有占位符",
+    "vars": {
+     "a": "x"
+    }
+   }
+  },
+  {
+   "name": "render/空模板",
+   "kind": "render",
+   "input": {
+    "template": "",
+    "vars": {
+     "a": "x"
+    }
+   }
+  },
+  {
+   "name": "render/布尔变量",
+   "kind": "render",
+   "input": {
+    "template": "{flag}",
+    "vars": {
+     "flag": true
+    }
+   }
+  },
+  {
+   "name": "format_percent/3.2",
+   "kind": "format_percent",
+   "input": {
+    "value": 3.2
+   }
+  },
+  {
+   "name": "format_percent/3",
+   "kind": "format_percent",
+   "input": {
+    "value": 3
+   }
+  },
+  {
+   "name": "format_percent/0.95",
+   "kind": "format_percent",
+   "input": {
+    "value": 0.95
+   }
+  },
+  {
+   "name": "format_percent/0",
+   "kind": "format_percent",
+   "input": {
+    "value": 0
+   }
+  },
+  {
+   "name": "format_percent/10",
+   "kind": "format_percent",
+   "input": {
+    "value": 10
+   }
+  },
+  {
+   "name": "format_percent/3.05",
+   "kind": "format_percent",
+   "input": {
+    "value": 3.05
+   }
+  },
+  {
+   "name": "format_percent/0.1",
+   "kind": "format_percent",
+   "input": {
+    "value": 0.1
+   }
+  },
+  {
+   "name": "format_percent/100.5",
+   "kind": "format_percent",
+   "input": {
+    "value": 100.5
+   }
+  },
+  {
+   "name": "format_percent/1234567.89",
+   "kind": "format_percent",
+   "input": {
+    "value": 1234567.89
+   }
+  },
+  {
+   "name": "format_percent/0.30000000000000004",
+   "kind": "format_percent",
+   "input": {
+    "value": 0.30000000000000004
+   }
+  },
+  {
+   "name": "format_percent/5.605",
+   "kind": "format_percent",
+   "input": {
+    "value": 5.605
+   }
+  },
+  {
+   "name": "format_percent/5.603",
+   "kind": "format_percent",
+   "input": {
+    "value": 5.603
+   }
+  },
+  {
+   "name": "state/NEW--DEBOUNCE_START",
+   "kind": "state",
+   "input": {
+    "from": "NEW",
+    "event": "DEBOUNCE_START"
+   }
+  },
+  {
+   "name": "state/DEBOUNCING--START_L1",
+   "kind": "state",
+   "input": {
+    "from": "DEBOUNCING",
+    "event": "START_L1"
+   }
+  },
+  {
+   "name": "state/L1_PROCESSING--TO_L2",
+   "kind": "state",
+   "input": {
+    "from": "L1_PROCESSING",
+    "event": "TO_L2"
+   }
+  },
+  {
+   "name": "state/L2_QUEUED--L2_START",
+   "kind": "state",
+   "input": {
+    "from": "L2_QUEUED",
+    "event": "L2_START"
+   }
+  },
+  {
+   "name": "state/L2_PROCESSING--TO_CMD",
+   "kind": "state",
+   "input": {
+    "from": "L2_PROCESSING",
+    "event": "TO_CMD"
+   }
+  },
+  {
+   "name": "state/CMD_PENDING--CMD_SENT",
+   "kind": "state",
+   "input": {
+    "from": "CMD_PENDING",
+    "event": "CMD_SENT"
+   }
+  },
+  {
+   "name": "state/WAITING_BOT_REPLY--REPLY_CAPTURED",
+   "kind": "state",
+   "input": {
+    "from": "WAITING_BOT_REPLY",
+    "event": "REPLY_CAPTURED"
+   }
+  },
+  {
+   "name": "state/DECIDING--DECIDED_REPLY",
+   "kind": "state",
+   "input": {
+    "from": "DECIDING",
+    "event": "DECIDED_REPLY"
+   }
+  },
+  {
+   "name": "state/AWAITING_ORDER_NO--ORDER_PROVIDED",
+   "kind": "state",
+   "input": {
+    "from": "AWAITING_ORDER_NO",
+    "event": "ORDER_PROVIDED"
+   }
+  },
+  {
+   "name": "state/AWAITING_ORDER_NO--TIMEOUT_HUMAN",
+   "kind": "state",
+   "input": {
+    "from": "AWAITING_ORDER_NO",
+    "event": "TIMEOUT_HUMAN"
+   }
+  },
+  {
+   "name": "state/WAITING_BOT_REPLY--TIMEOUT",
+   "kind": "state",
+   "input": {
+    "from": "WAITING_BOT_REPLY",
+    "event": "TIMEOUT"
+   }
+  },
+  {
+   "name": "state/WAITING_BOT_REPLY--TIMEOUT_HUMAN",
+   "kind": "state",
+   "input": {
+    "from": "WAITING_BOT_REPLY",
+    "event": "TIMEOUT_HUMAN"
+   }
+  },
+  {
+   "name": "state/HUMAN--TICKET_RESOLVED",
+   "kind": "state",
+   "input": {
+    "from": "HUMAN",
+    "event": "TICKET_RESOLVED"
+   }
+  },
+  {
+   "name": "state/REPLIED--START_L1",
+   "kind": "state",
+   "input": {
+    "from": "REPLIED",
+    "event": "START_L1"
+   }
+  },
+  {
+   "name": "state/NEW--CMD_SENT",
+   "kind": "state",
+   "input": {
+    "from": "NEW",
+    "event": "CMD_SENT"
+   }
+  },
+  {
+   "name": "state/HUMAN--CMD_SENT",
+   "kind": "state",
+   "input": {
+    "from": "HUMAN",
+    "event": "CMD_SENT"
+   }
+  },
+  {
+   "name": "state/DECIDING--DECIDING",
+   "kind": "state",
+   "input": {
+    "from": "DECIDING",
+    "event": "DECIDING"
+   }
+  },
+  {
+   "name": "state/FAILED--TICKET_RESOLVED",
+   "kind": "state",
+   "input": {
+    "from": "FAILED",
+    "event": "TICKET_RESOLVED"
+   }
+  },
+  {
+   "name": "state/NEW--L0_SKIP",
+   "kind": "state",
+   "input": {
+    "from": "NEW",
+    "event": "L0_SKIP"
+   }
+  },
+  {
+   "name": "state/L2_PROCESSING--L2_REQUEUE",
+   "kind": "state",
+   "input": {
+    "from": "L2_PROCESSING",
+    "event": "L2_REQUEUE"
+   }
+  },
+  {
+   "name": "state/CMD_PENDING--CMD_FAILED",
+   "kind": "state",
+   "input": {
+    "from": "CMD_PENDING",
+    "event": "CMD_FAILED"
+   }
+  },
+  {
+   "name": "state/DECIDING--DECIDED_ASK",
+   "kind": "state",
+   "input": {
+    "from": "DECIDING",
+    "event": "DECIDED_ASK"
+   }
+  },
+  {
+   "name": "state/DECIDING--DECIDED_HUMAN",
+   "kind": "state",
+   "input": {
+    "from": "DECIDING",
+    "event": "DECIDED_HUMAN"
+   }
+  },
+  {
+   "name": "state/UNKNOWN_STATE--START_L1",
+   "kind": "state",
+   "input": {
+    "from": "UNKNOWN_STATE",
+    "event": "START_L1"
+   }
+  },
+  {
+   "name": "state/NEW--UNKNOWN_EVENT",
+   "kind": "state",
+   "input": {
+    "from": "NEW",
+    "event": "UNKNOWN_EVENT"
+   }
+  },
+  {
+   "name": "state/DEBOUNCING--TO_HUMAN",
+   "kind": "state",
+   "input": {
+    "from": "DEBOUNCING",
+    "event": "TO_HUMAN"
+   }
+  },
+  {
+   "name": "state/L2_QUEUED--TO_HUMAN",
+   "kind": "state",
+   "input": {
+    "from": "L2_QUEUED",
+    "event": "TO_HUMAN"
+   }
+  },
+  {
+   "name": "state/L2_PROCESSING--TO_ASK_ORDER",
+   "kind": "state",
+   "input": {
+    "from": "L2_PROCESSING",
+    "event": "TO_ASK_ORDER"
+   }
+  },
+  {
+   "name": "state/WAITING_BOT_REPLY--TO_SKIP",
+   "kind": "state",
+   "input": {
+    "from": "WAITING_BOT_REPLY",
+    "event": "TO_SKIP"
+   }
+  },
+  {
+   "name": "state/AWAITING_ORDER_NO--TO_SKIP",
+   "kind": "state",
+   "input": {
+    "from": "AWAITING_ORDER_NO",
+    "event": "TO_SKIP"
+   }
+  },
+  {
+   "name": "state/CMD_PENDING--TO_SKIP",
+   "kind": "state",
+   "input": {
+    "from": "CMD_PENDING",
+    "event": "TO_SKIP"
+   }
+  },
+  {
+   "name": "expr/0-source == 'OrderNumber'",
+   "kind": "expr",
+   "input": {
+    "expr": "source == 'OrderNumber'",
+    "env": {
+     "source": "OrderNumber"
+    }
+   }
+  },
+  {
+   "name": "expr/1-source == 'OrderNumber'",
+   "kind": "expr",
+   "input": {
+    "expr": "source == 'OrderNumber'",
+    "env": {
+     "source": "BothFlows"
+    }
+   }
+  },
+  {
+   "name": "expr/2-source != 'BothFlows'",
+   "kind": "expr",
+   "input": {
+    "expr": "source != 'BothFlows'",
+    "env": {
+     "source": "OrderNumber"
+    }
+   }
+  },
+  {
+   "name": "expr/3-source == \"OrderNumber\"",
+   "kind": "expr",
+   "input": {
+    "expr": "source == \"OrderNumber\"",
+    "env": {
+     "source": "OrderNumber"
+    }
+   }
+  },
+  {
+   "name": "expr/4-reply.kind == 'FOUND' and cfg.reply_bot_abnormal_enabled == false",
+   "kind": "expr",
+   "input": {
+    "expr": "reply.kind == 'FOUND' and cfg.reply_bot_abnormal_enabled == false",
+    "env": {
+     "reply": {
+      "kind": "FOUND"
+     },
+     "cfg": {
+      "reply_bot_abnormal_enabled": false
+     }
+    }
+   }
+  },
+  {
+   "name": "expr/5-source in ('OrderNumber', 'BothFlows')",
+   "kind": "expr",
+   "input": {
+    "expr": "source in ('OrderNumber', 'BothFlows')",
+    "env": {
+     "source": "BothFlows"
+    }
+   }
+  },
+  {
+   "name": "expr/6-source in ('OrderNumber', 'BothFlows')",
+   "kind": "expr",
+   "input": {
+    "expr": "source in ('OrderNumber', 'BothFlows')",
+    "env": {
+     "source": "BankFlow"
+    }
+   }
+  },
+  {
+   "name": "expr/7-source in ('OrderNumber')",
+   "kind": "expr",
+   "input": {
+    "expr": "source in ('OrderNumber')",
+    "env": {
+     "source": "OrderNumber"
+    }
+   }
+  },
+  {
+   "name": "expr/8-not (order_type == 'PAYOUT' or image_state == 'HAS_E')",
+   "kind": "expr",
+   "input": {
+    "expr": "not (order_type == 'PAYOUT' or image_state == 'HAS_E')",
+    "env": {
+     "order_type": "COLLECT",
+     "image_state": "NONE"
+    }
+   }
+  },
+  {
+   "name": "expr/9-eid_match == 'NA' or eid_match == 'MATCH'",
+   "kind": "expr",
+   "input": {
+    "expr": "eid_match == 'NA' or eid_match == 'MATCH'",
+    "env": {
+     "eid_match": "NA"
+    }
+   }
+  },
+  {
+   "name": "expr/10-image_confident",
+   "kind": "expr",
+   "input": {
+    "expr": "image_confident",
+    "env": {
+     "image_confident": false
+    }
+   }
+  },
+  {
+   "name": "expr/11-image_confident",
+   "kind": "expr",
+   "input": {
+    "expr": "image_confident",
+    "env": {
+     "image_confident": true
+    }
+   }
+  },
+  {
+   "name": "expr/12-reply.callback_ok == true",
+   "kind": "expr",
+   "input": {
+    "expr": "reply.callback_ok == true",
+    "env": {
+     "reply": {
+      "callback_ok": true
+     }
+    }
+   }
+  },
+  {
+   "name": "expr/13-missing.path == 'x'",
+   "kind": "expr",
+   "input": {
+    "expr": "missing.path == 'x'",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/14-missing.path != 'x'",
+   "kind": "expr",
+   "input": {
+    "expr": "missing.path != 'x'",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/15-reply.kind",
+   "kind": "expr",
+   "input": {
+    "expr": "reply.kind",
+    "env": {
+     "reply": {
+      "kind": "FOUND"
+     }
+    }
+   }
+  },
+  {
+   "name": "expr/16-reply.bank_flow",
+   "kind": "expr",
+   "input": {
+    "expr": "reply.bank_flow",
+    "env": {
+     "reply": {
+      "bank_flow": ""
+     }
+    }
+   }
+  },
+  {
+   "name": "expr/17-count == 3",
+   "kind": "expr",
+   "input": {
+    "expr": "count == 3",
+    "env": {
+     "count": 3
+    }
+   }
+  },
+  {
+   "name": "expr/18-count == 3.0",
+   "kind": "expr",
+   "input": {
+    "expr": "count == 3.0",
+    "env": {
+     "count": 3
+    }
+   }
+  },
+  {
+   "name": "expr/19-count == '3'",
+   "kind": "expr",
+   "input": {
+    "expr": "count == '3'",
+    "env": {
+     "count": 3
+    }
+   }
+  },
+  {
+   "name": "expr/20-true or false",
+   "kind": "expr",
+   "input": {
+    "expr": "true or false",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/21-not false",
+   "kind": "expr",
+   "input": {
+    "expr": "not false",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/22-((source == 'A') or (source == 'B')) and not (kind == 'X')",
+   "kind": "expr",
+   "input": {
+    "expr": "((source == 'A') or (source == 'B')) and not (kind == 'X')",
+    "env": {
+     "source": "B",
+     "kind": "Y"
+    }
+   }
+  },
+  {
+   "name": "expr/23-a.b.c == 1",
+   "kind": "expr",
+   "input": {
+    "expr": "a.b.c == 1",
+    "env": {
+     "a": {
+      "b": {
+       "c": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "expr/24-a.b.c == 1",
+   "kind": "expr",
+   "input": {
+    "expr": "a.b.c == 1",
+    "env": {
+     "a": {
+      "b": 5
+     }
+    }
+   }
+  },
+  {
+   "name": "expr/25-source == '订单号'",
+   "kind": "expr",
+   "input": {
+    "expr": "source == '订单号'",
+    "env": {
+     "source": "订单号"
+    }
+   }
+  },
+  {
+   "name": "expr/26-x in (1, 2, 3)",
+   "kind": "expr",
+   "input": {
+    "expr": "x in (1, 2, 3)",
+    "env": {
+     "x": 2
+    }
+   }
+  },
+  {
+   "name": "expr/27-x in (1, 2, 3)",
+   "kind": "expr",
+   "input": {
+    "expr": "x in (1, 2, 3)",
+    "env": {
+     "x": 4
+    }
+   }
+  },
+  {
+   "name": "expr/28-x in ()",
+   "kind": "expr",
+   "input": {
+    "expr": "x in ()",
+    "env": {
+     "x": 1
+    }
+   }
+  },
+  {
+   "name": "expr/29-reply in (reply)",
+   "kind": "expr",
+   "input": {
+    "expr": "reply in (reply)",
+    "env": {
+     "reply": {
+      "kind": "FOUND"
+     }
+    }
+   }
+  },
+  {
+   "name": "expr/30-a == b == c",
+   "kind": "expr",
+   "input": {
+    "expr": "a == b == c",
+    "env": {
+     "a": 1
+    }
+   }
+  },
+  {
+   "name": "expr/31-空",
+   "kind": "expr",
+   "input": {
+    "expr": "",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/32-   ",
+   "kind": "expr",
+   "input": {
+    "expr": "   ",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/33-source == 'x",
+   "kind": "expr",
+   "input": {
+    "expr": "source == 'x",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/34-source = 'x'",
+   "kind": "expr",
+   "input": {
+    "expr": "source = 'x'",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/35-source == 'x' extra",
+   "kind": "expr",
+   "input": {
+    "expr": "source == 'x' extra",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/36-(source == 'x'",
+   "kind": "expr",
+   "input": {
+    "expr": "(source == 'x'",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/37-source == 'x')",
+   "kind": "expr",
+   "input": {
+    "expr": "source == 'x')",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/38-source in 'x'",
+   "kind": "expr",
+   "input": {
+    "expr": "source in 'x'",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/39-source in ('a', 'b'",
+   "kind": "expr",
+   "input": {
+    "expr": "source in ('a', 'b'",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/40-source in (1, )",
+   "kind": "expr",
+   "input": {
+    "expr": "source in (1, )",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/41-source == 'x' and",
+   "kind": "expr",
+   "input": {
+    "expr": "source == 'x' and",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/42-and source",
+   "kind": "expr",
+   "input": {
+    "expr": "and source",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/43-source ~ 'x'",
+   "kind": "expr",
+   "input": {
+    "expr": "source ~ 'x'",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/44-source == 'x' and or source",
+   "kind": "expr",
+   "input": {
+    "expr": "source == 'x' and or source",
+    "env": {}
+   }
+  },
+  {
+   "name": "expr/45-source.bad == 1",
+   "kind": "expr",
+   "input": {
+    "expr": "source.bad == 1",
+    "env": {
+     "source": "OrderNumber"
+    }
+   }
+  }
+ ]
+}
