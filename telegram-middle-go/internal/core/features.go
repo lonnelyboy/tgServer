@@ -9,6 +9,7 @@ package core
 //	rate           场景 D：汇率问答（含 /cu）
 //	fee            场景 E：费率问答
 //	channel        场景 F：通道状态/卡单/成功率关键词话术
+//	process_self   处理本号自己发出的消息（默认关闭）
 const (
 	FeatureTrx           = "trx"
 	FeatureQuery         = "query"
@@ -17,6 +18,7 @@ const (
 	FeatureRate          = "rate"
 	FeatureFee           = "fee"
 	FeatureChannel       = "channel"
+	FeatureProcessSelf   = "process_self"
 )
 
 // FeatureIDs 全部功能 id（固定顺序，供管理 API / 文档）。
@@ -28,6 +30,7 @@ var FeatureIDs = []string{
 	FeatureRate,
 	FeatureFee,
 	FeatureChannel,
+	FeatureProcessSelf,
 }
 
 // FeatureMeta 功能说明（只读元数据）。
@@ -46,6 +49,7 @@ var FeatureCatalog = []FeatureMeta{
 	{FeatureRate, "汇率", "场景 D：汇率问答（含 /cu）"},
 	{FeatureFee, "费率", "场景 E：费率问答"},
 	{FeatureChannel, "通道话术", "场景 F：通道状态/卡单/成功率关键词"},
+	{FeatureProcessSelf, "处理自己的发送消息", "打开后，本号发出的消息也会进入业务处理；默认关闭"},
 }
 
 // FeatureFlags 场景包功能开关。
@@ -57,6 +61,7 @@ type FeatureFlags struct {
 	Rate          bool
 	Fee           bool
 	Channel       bool
+	ProcessSelf   bool
 }
 
 // FeaturesTrxOnly 当前落地默认：只跑 TRX。
@@ -74,6 +79,7 @@ func FeaturesAllOn() FeatureFlags {
 		Rate:          true,
 		Fee:           true,
 		Channel:       true,
+		ProcessSelf:   true,
 	}
 }
 
@@ -94,6 +100,8 @@ func (f FeatureFlags) Enabled(id string) bool {
 		return f.Fee
 	case FeatureChannel:
 		return f.Channel
+	case FeatureProcessSelf:
+		return f.ProcessSelf
 	default:
 		return false
 	}
@@ -109,6 +117,7 @@ func (f FeatureFlags) Map() map[string]bool {
 		FeatureRate:          f.Rate,
 		FeatureFee:           f.Fee,
 		FeatureChannel:       f.Channel,
+		FeatureProcessSelf:   f.ProcessSelf,
 	}
 }
 
@@ -130,6 +139,8 @@ func (f *FeatureFlags) ApplyMap(patch map[string]bool) (ok bool, unknown string)
 			f.Fee = v
 		case FeatureChannel:
 			f.Channel = v
+		case FeatureProcessSelf:
+			f.ProcessSelf = v
 		default:
 			return false, k
 		}

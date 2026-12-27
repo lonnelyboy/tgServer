@@ -1,4 +1,6 @@
 {
+  "bot_reply_timeout_sec": 3,
+  "debounce_sec": 5,
   "eid": {
     "conflict_edit_distance": 3,
     "length": 32,
@@ -11,6 +13,7 @@
     "channel": false,
     "fee": false,
     "payout_receipt": false,
+    "process_self": true,
     "query": false,
     "rate": false,
     "trx": true
@@ -35,6 +38,7 @@
       "pay_"
     ]
   },
+  "query_bots": [],
   "quick": {
     "channel_groups": [
       {
@@ -128,6 +132,10 @@
       "vip"
     ]
   },
+  "support_accounts": [],
+  "support_nick_prefixes": [
+    "支付运营TR-"
+  ],
   "text": {
     "collect_keywords": [
       "代收"

@@ -84,11 +84,10 @@ func (o *OpenAI) Chat(ctx context.Context, req ChatRequest) (string, error) {
 		model = o.model
 	}
 	body := map[string]any{
-		"model":           model,
-		"messages":        msgs,
-		"temperature":     0,
-		"stream":          false,
-		"response_format": map[string]any{"type": "json_object"},
+		"model":       model,
+		"messages":    msgs,
+		"temperature": 0,
+		"stream":      false,
 	}
 	headers := map[string]string{}
 	if o.apiKey != "" {

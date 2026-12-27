@@ -105,6 +105,18 @@ func (s *OutboundService) now() time.Time {
 	return time.Now()
 }
 
+func (s *OutboundService) botReplyTimeoutSec() int {
+	if s.opts.Pack != nil {
+		if sec := s.opts.Pack.BotReplyTimeoutSec(); sec > 0 {
+			return sec
+		}
+	}
+	if s.opts.BotReplyTimeoutSec > 0 {
+		return s.opts.BotReplyTimeoutSec
+	}
+	return 90
+}
+
 // Pull 拉取某账号待发下行（抢占为 DISPATCHED + 租约）。limit <= 0 → 20（对应 TS 默认参数 limit = 20）。
 func (s *OutboundService) Pull(ctx context.Context, accountID string, limit int) ([]domain.OutboundRecord, error) {
 	if limit <= 0 {
@@ -207,10 +219,7 @@ func (s *OutboundService) onSent(ctx context.Context, rec domain.OutboundRecord,
 		if task.State != domain.StateCmdPending {
 			return nil
 		}
-		botTimeout := s.opts.BotReplyTimeoutSec
-		if botTimeout == 0 {
-			botTimeout = 90
-		}
+		botTimeout := s.botReplyTimeoutSec()
 		deadline := now.Add(time.Duration(botTimeout) * time.Second)
 		state := domain.StateWaitingBotReply
 		return s.repo.PatchTask(ctx, task.TaskID, domain.TaskPatch{

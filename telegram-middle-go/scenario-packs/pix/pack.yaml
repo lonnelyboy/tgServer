@@ -7,4 +7,6 @@ entry:
   config: config.json
   decision_table: decision_table.yaml
   prompt: prompt/router_v2.txt
+  text_prompt: prompt/text_intent.txt
+  serial_prompt: prompt/serial_read.txt
   templates: templates.yaml

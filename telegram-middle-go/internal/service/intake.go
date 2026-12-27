@@ -64,9 +64,12 @@ type IntakeService struct {
 	chatLocks map[int64]*chatLock
 
 	supportSpeech *supportSpeechStore
+	supportQuotes *supportQuoteStore
 	sourceAsk     *sourceAskStore
 	chatRecent    *chatRecentStore
 	debounce      *debounceStore
+	liveFeed      *LiveFeed
+	stats         *RuntimeStats
 }
 
 // NewIntakeService 创建消息接入服务（对应 TS new IntakeService(opts)）。
@@ -105,9 +108,12 @@ func NewIntakeService(opts IntakeOptions) (*IntakeService, error) {
 		lastQuickAt:   map[int64]int64{},
 		chatLocks:     map[int64]*chatLock{},
 		supportSpeech: newSupportSpeechStore(),
+		supportQuotes: newSupportQuoteStore(),
 		sourceAsk:     newSourceAskStore(),
 		chatRecent:    newChatRecentStore(),
 		debounce:      newDebounceStore(),
+		liveFeed:      opts.LiveFeed,
+		stats:         opts.Stats,
 	}, nil
 }
 
@@ -202,6 +208,7 @@ func (s *IntakeService) newTask(ev domain.InboundEvent, payload map[string]any, 
 		p[k] = v
 	}
 	p["updatedAtMs"] = s.nowMs()
+	p["msgTsMs"] = ev.MsgTsMs
 	if len(ev.RelatedMsgIDs) > 0 {
 		ids := make([]any, 0, len(ev.RelatedMsgIDs))
 		for _, id := range ev.RelatedMsgIDs {
@@ -269,6 +276,7 @@ func (s *IntakeService) log(ctx context.Context, ev domain.InboundEvent, partial
 		LatencyMs:     latency,
 		Status:        partial.status,
 		Reason:        partial.reason,
+		MsgTsMs:       ev.MsgTsMs,
 	})
 }
 
@@ -336,8 +344,12 @@ func (s *IntakeService) enqueueReply(ctx context.Context, task domain.TaskRecord
 		ActionType:     domain.OutboundSendReply,
 		Payload:        payload,
 	})
-	if _, err := s.repo.EnqueueOutbound(ctx, rec); err != nil {
+	inserted, err := s.repo.EnqueueOutbound(ctx, rec)
+	if err != nil {
 		return "", err
+	}
+	if inserted {
+		PushLiveReply(s.liveFeed, task.ChatID, task.AccountID, text, replyToMsgID, s.nowMs())
 	}
 	return key, nil
 }
@@ -362,6 +374,30 @@ func (s *IntakeService) enqueueSourceClick(ctx context.Context, task domain.Task
 		return "", err
 	}
 	return key, nil
+}
+
+func (s *IntakeService) selfOutboundEcho(ctx context.Context, ev domain.InboundEvent) bool {
+	text := strings.TrimSpace(ev.Text)
+	if text == "" {
+		return false
+	}
+	chatID := ev.ChatID
+	rows, _, err := s.repo.ListOutbound(ctx, domain.OutboundFilter{ChatID: &chatID, Limit: 40})
+	if err != nil {
+		return false
+	}
+	cutoff := s.nowMs() - 120000
+	for _, row := range rows {
+		if row.CreatedAt.UnixMilli() < cutoff && row.UpdatedAt.UnixMilli() < cutoff {
+			continue
+		}
+		cmd, _ := row.Payload["command"].(string)
+		reply, _ := row.Payload["text"].(string)
+		if text == strings.TrimSpace(cmd) || text == strings.TrimSpace(reply) {
+			return true
+		}
+	}
+	return false
 }
 
 // maybeEnqueueSourceClick 正式模式：裁决后按回包种类点 AtmPayAdminBot 四按钮。
@@ -417,9 +453,17 @@ func (s *IntakeService) releaseChat(chatID int64, l *chatLock) {
 // 按 chatId 串行：同一群的消息按到达顺序逐条处理（前一条处理完才开始下一条），
 // 不同群之间可并发。「用户消息 → 机器人回包」「补订单号 → 上一任务」不会乱序。
 func (s *IntakeService) Handle(ctx context.Context, ev domain.InboundEvent) (IntakeResult, error) {
+	s.stats.IncReceived()
+	if s.liveFeed != nil {
+		s.liveFeed.Push(LiveMessageFromEvent(ev, s.nowMs()))
+	}
 	l := s.acquireChat(ev.ChatID)
 	defer s.releaseChat(ev.ChatID, l)
-	return s.handleInner(ctx, ev)
+	res, err := s.handleInner(ctx, ev)
+	if err == nil && res.Reason != "group_disabled" {
+		s.stats.IncProcessed()
+	}
+	return res, err
 }
 
 func (s *IntakeService) handleInner(ctx context.Context, ev domain.InboundEvent) (IntakeResult, error) {
@@ -453,16 +497,23 @@ func (s *IntakeService) handleInner(ctx context.Context, ev domain.InboundEvent)
 		return IntakeResult{Action: IntakeIgnored, Reason: "human_takeover"}, nil
 	}
 
-	// L0-2：本号发出 → 记客服发言门闸，不进业务
 	if ev.SenderKind == domain.SenderSelfOut || ev.IsOut {
-		s.supportSpeech.mark(ev.ChatID, t0, true, ev.ReplyToMsgID, ev.Text)
-		s.chatRecent.push(ev.ChatID, chatRecentEntry{
-			msgID: ev.MsgID, tsMs: t0, text: ev.Text, replyToMsgID: ev.ReplyToMsgID, isSelfOut: true,
-		})
-		if err := s.logSkip(ctx, ev, "self_or_channel", t0); err != nil {
-			return IntakeResult{}, err
+		s.supportQuotes.mark(ev.ChatID, ev.ReplyToMsgID)
+		processSelf := s.pack != nil && s.pack.FeatureEnabled(core.FeatureProcessSelf)
+		if !processSelf || s.selfOutboundEcho(ctx, ev) {
+			s.supportSpeech.mark(ev.ChatID, t0, true, ev.ReplyToMsgID, ev.Text)
+			s.chatRecent.push(ev.ChatID, chatRecentEntry{
+				msgID: ev.MsgID, tsMs: t0, text: ev.Text, replyToMsgID: ev.ReplyToMsgID, isSelfOut: true,
+			})
+			reason := "self_or_channel"
+			if processSelf {
+				reason = "self_echo"
+			}
+			if err := s.logSkip(ctx, ev, reason, t0); err != nil {
+				return IntakeResult{}, err
+			}
+			return IntakeResult{Action: IntakeIgnored, Reason: reason}, nil
 		}
-		return IntakeResult{Action: IntakeIgnored, Reason: "self_or_channel"}, nil
 	}
 	if ev.SenderKind == domain.SenderChannel {
 		if err := s.logSkip(ctx, ev, "self_or_channel", t0); err != nil {
@@ -484,7 +535,9 @@ func (s *IntakeService) handleInner(ctx context.Context, ev domain.InboundEvent)
 	}
 
 	// L0-3：运营客服 → 记发言；引用工单则消单；不进业务
-	if l0IsSupportSender(ev, *policy) {
+	roles := s.policyWithOpsRoles(*policy)
+	if l0IsSupportSender(ev, roles, s.supportNickPrefixes()) {
+		s.supportQuotes.mark(ev.ChatID, ev.ReplyToMsgID)
 		s.supportSpeech.mark(ev.ChatID, t0, false, ev.ReplyToMsgID, ev.Text)
 		s.chatRecent.push(ev.ChatID, chatRecentEntry{
 			msgID: ev.MsgID, tsMs: t0, text: ev.Text, replyToMsgID: ev.ReplyToMsgID, isSupport: true,
@@ -503,7 +556,7 @@ func (s *IntakeService) handleInner(ctx context.Context, ev domain.InboundEvent)
 	isBot := ev.FromBot || ev.SenderKind == domain.SenderBot
 
 	// L0-5：来源询问机器人四按钮捕获（先于查询机器人，避免空 query_bots 时被吞掉）
-	if isBot && l0IsSourceAskBot(ev, *policy) && l0SourceAskKeyboardHit(ev.Keyboard) {
+	if isBot && l0IsSourceAskBot(ev, roles) && l0SourceAskKeyboardHit(ev.Keyboard) {
 		s.sourceAsk.put(ev.ChatID, sourceAskMark{
 			msgID: ev.MsgID, buttons: append([]string(nil), ev.Keyboard...), atMs: t0,
 		})
@@ -514,7 +567,7 @@ func (s *IntakeService) handleInner(ctx context.Context, ev domain.InboundEvent)
 	}
 
 	// L0-4：查询机器人 0 延迟直通裁决（永不进防抖）
-	if isBot && l0IsQueryBot(ev, *policy) {
+	if isBot && l0IsQueryBot(ev, roles) {
 		return s.handleBot(ctx, ev, *policy, snapshot, t0)
 	}
 
@@ -562,7 +615,7 @@ func (s *IntakeService) handleInner(ctx context.Context, ev domain.InboundEvent)
 		lookAhead = 5
 	}
 	speech, speechOK := s.supportSpeech.recent(ev.ChatID, t0, l0SupportSpeechWindow)
-	if l0SupportAlreadyHandled(ev, *policy, speech, speechOK, s.chatRecent.after(ev.ChatID, ev.MsgID, lookAhead), s.pack) {
+	if s.quotedBySupport(ev) || l0SupportAlreadyHandled(ev, *policy, speech, speechOK, s.chatRecent.after(ev.ChatID, ev.MsgID, lookAhead), s.pack) {
 		if err := s.logSkip(ctx, ev, "support_already_handled", t0); err != nil {
 			return IntakeResult{}, err
 		}
@@ -573,16 +626,106 @@ func (s *IntakeService) handleInner(ctx context.Context, ev domain.InboundEvent)
 		msgID: ev.MsgID, tsMs: t0, text: ev.Text, replyToMsgID: ev.ReplyToMsgID,
 	})
 
-	// 差异化防抖：相册 / 无图注单图
-	if buffered, flushNow, key := s.debounce.push(ev, t0); buffered {
-		if flushNow {
-			return s.flushDebounceKey(ctx, key)
+	// 抖动：同一用户在窗口内的消息先缓冲，到期后合并成一条。0 秒表示立即处理。
+	if wait := s.debounceWaitMs(); wait > 0 && !isBot {
+		if buffered, key := s.debounce.push(ev, t0, wait); buffered {
+			s.scheduleDebounceFlush(key)
+			return IntakeResult{Action: IntakeBuffered, Reason: "debouncing"}, nil
 		}
-		s.scheduleDebounceFlush(key)
-		return IntakeResult{Action: IntakeBuffered, Reason: "debouncing"}, nil
 	}
-
 	return s.handleBusiness(ctx, ev, *policy, snapshot, t0, skipSendCmd)
+}
+
+func (s *IntakeService) publishMergedLive(ev domain.InboundEvent, kept []debounceItem, nowMs int64) {
+	if s.liveFeed == nil || len(kept) < 2 {
+		return
+	}
+	msg := LiveMessageFromEvent(ev, nowMs)
+	var latestTs int64
+	for _, it := range kept {
+		if it.ev.MsgTsMs > latestTs {
+			latestTs = it.ev.MsgTsMs
+		}
+	}
+	if latestTs > 0 {
+		msg.MsgTsMs = latestTs
+	}
+	s.liveFeed.Push(msg)
+}
+
+func (s *IntakeService) debounceSec() int {
+	if s.pack == nil {
+		return debounceDefaultSec
+	}
+	return s.pack.DebounceSec()
+}
+
+func mergeNameLists(base, extra []string) []string {
+	out := append([]string{}, base...)
+	seen := map[string]struct{}{}
+	for _, item := range out {
+		seen[l0NormalizeUsername(item)] = struct{}{}
+	}
+	for _, item := range extra {
+		key := l0NormalizeUsername(item)
+		if key == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+	}
+	return out
+}
+
+func (s *IntakeService) policyWithOpsRoles(policy domain.GroupPolicy) domain.GroupPolicy {
+	if s.pack == nil {
+		return policy
+	}
+	policy.SupportAccounts = mergeNameLists(policy.SupportAccounts, s.pack.SupportAccounts())
+	policy.QueryBots = mergeNameLists(policy.QueryBots, s.pack.QueryBots())
+	return policy
+}
+
+func (s *IntakeService) supportNickPrefixes() []string {
+	if s.pack == nil {
+		return []string{l0DefaultSupportPrefix}
+	}
+	return s.pack.SupportNickPrefixes()
+}
+
+func (s *IntakeService) botReplyTimeoutSec() int {
+	if s.pack != nil {
+		if sec := s.pack.BotReplyTimeoutSec(); sec > 0 {
+			return sec
+		}
+	}
+	if s.opts.BotReplyTimeoutSec > 0 {
+		return s.opts.BotReplyTimeoutSec
+	}
+	return 90
+}
+
+func (s *IntakeService) debounceWaitMs() int64 {
+	sec := s.debounceSec()
+	if sec <= 0 {
+		return 0
+	}
+	return int64(sec) * 1000
+}
+
+func (s *IntakeService) quotedBySupport(ev domain.InboundEvent) bool {
+	if s.supportQuotes.has(ev.ChatID, ev.MsgID) {
+		return true
+	}
+	for _, id := range ev.RelatedMsgIDs {
+		if s.supportQuotes.has(ev.ChatID, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // FlushDebounce 弹出所有已到期的防抖批次（单测用可控时钟推进后调用）。
@@ -639,8 +782,24 @@ func (s *IntakeService) flushDebounceKey(ctx context.Context, key string) (Intak
 	if sess == nil || len(sess.items) == 0 {
 		return IntakeResult{Action: IntakeIgnored, Reason: "debounce_empty"}, nil
 	}
-	ev := mergeDebounceSession(sess)
+	kept := make([]debounceItem, 0, len(sess.items))
+	for _, it := range sess.items {
+		if s.supportQuotes.has(it.ev.ChatID, it.ev.MsgID) {
+			continue
+		}
+		kept = append(kept, it)
+	}
 	t0 := s.nowMs()
+	if len(kept) == 0 {
+		ev := mergeDebounceSession(sess)
+		if err := s.logSkip(ctx, ev, "support_already_handled", t0); err != nil {
+			return IntakeResult{}, err
+		}
+		return IntakeResult{Action: IntakeIgnored, Reason: "support_already_handled"}, nil
+	}
+	sess.items = kept
+	ev := mergeDebounceSession(sess)
+	s.publishMergedLive(ev, kept, t0)
 	policy, err := s.policyFor(ctx, ev)
 	if err != nil {
 		return IntakeResult{}, err
@@ -660,7 +819,7 @@ func (s *IntakeService) flushDebounceKey(ctx context.Context, key string) (Intak
 		lookAhead = 5
 	}
 	speech, speechOK := s.supportSpeech.recent(ev.ChatID, t0, l0SupportSpeechWindow)
-	if l0SupportAlreadyHandled(ev, *policy, speech, speechOK, s.chatRecent.after(ev.ChatID, ev.MsgID, lookAhead), s.pack) {
+	if s.quotedBySupport(ev) || l0SupportAlreadyHandled(ev, *policy, speech, speechOK, s.chatRecent.after(ev.ChatID, ev.MsgID, lookAhead), s.pack) {
 		if err := s.logSkip(ctx, ev, "support_already_handled", t0); err != nil {
 			return IntakeResult{}, err
 		}
@@ -682,16 +841,15 @@ func (s *IntakeService) handleBusiness(
 		return s.applyQuickPlan(ctx, ev, policy, snapshot, plan, t0)
 	}
 
-	textQuery, err := s.planTextQuery(ctx, ev, policy, snapshot, t0)
-	if err != nil {
-		return IntakeResult{}, err
-	}
-	if textQuery != nil {
-		return *textQuery, nil
-	}
-
-	// L0-10：无图纯闲聊；有图才交给 L1/L2 worker
+	// 带图消息一律进图片流水线：纯图只做 OCR，文字+图先理解文字。
 	if !l0HasImage(ev) {
+		textQuery, err := s.planTextQuery(ctx, ev, policy, snapshot, t0)
+		if err != nil {
+			return IntakeResult{}, err
+		}
+		if textQuery != nil {
+			return *textQuery, nil
+		}
 		reason := "chitchat"
 		if l0LooksLikeBusiness(ev.Text, s.pack) {
 			reason = "no_rule_matched"
@@ -1328,7 +1486,7 @@ func (s *IntakeService) tryOrderNoFollowUp(ctx context.Context, ev domain.Inboun
 	}
 
 	if err := s.patch(ctx, awaiting.TaskID, intakeTaskPatch{
-		state: &next, setDeadline: true, deadlineAt: s.deadlineFromNow(s.opts.BotReplyTimeoutSec),
+		state: &next, setDeadline: true, deadlineAt: s.deadlineFromNow(s.botReplyTimeoutSec()),
 		payload: map[string]any{"orderNo": orderNo, "cmd": "query", "command": cmd, "source": nextSource},
 	}); err != nil {
 		return nil, err
@@ -1510,7 +1668,7 @@ func (s *IntakeService) planTextQuery(ctx context.Context, ev domain.InboundEven
 		}, nil
 	}
 
-	task.DeadlineAt = s.deadlineFromNow(s.opts.BotReplyTimeoutSec)
+	task.DeadlineAt = s.deadlineFromNow(s.botReplyTimeoutSec())
 	if err := s.repo.SaveTask(ctx, task); err != nil {
 		return nil, err
 	}

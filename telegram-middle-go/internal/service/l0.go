@@ -66,6 +66,36 @@ func (s *supportSpeechStore) recent(chatID, nowMs, windowMs int64) (supportSpeec
 	return m, true
 }
 
+type supportQuoteStore struct {
+	mu     sync.Mutex
+	byChat map[int64]map[int64]struct{}
+}
+
+func newSupportQuoteStore() *supportQuoteStore {
+	return &supportQuoteStore{byChat: map[int64]map[int64]struct{}{}}
+}
+
+func (s *supportQuoteStore) mark(chatID, msgID int64) {
+	if msgID <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := s.byChat[chatID]
+	if set == nil {
+		set = map[int64]struct{}{}
+		s.byChat[chatID] = set
+	}
+	set[msgID] = struct{}{}
+}
+
+func (s *supportQuoteStore) has(chatID, msgID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.byChat[chatID][msgID]
+	return ok
+}
+
 // sourceAskStore 缓存 AtmPayAdminBot 四按钮消息，供后续点击。
 type sourceAskMark struct {
 	msgID   int64
@@ -167,12 +197,24 @@ func l0IsSlashCommand(text string) bool {
 	return strings.HasPrefix(t, "/")
 }
 
-func l0IsSupportSender(ev domain.InboundEvent, policy domain.GroupPolicy) bool {
+func l0IsSupportSender(ev domain.InboundEvent, policy domain.GroupPolicy, prefixes []string) bool {
 	if l0UsernameInList(ev.SenderUsername, policy.SupportAccounts) {
 		return true
 	}
 	name := strings.TrimSpace(ev.SenderName)
-	return name != "" && strings.HasPrefix(name, l0DefaultSupportPrefix)
+	if name == "" {
+		return false
+	}
+	if prefixes == nil {
+		prefixes = []string{l0DefaultSupportPrefix}
+	}
+	for _, prefix := range prefixes {
+		prefix = strings.TrimSpace(prefix)
+		if prefix != "" && strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func l0IsQueryBot(ev domain.InboundEvent, policy domain.GroupPolicy) bool {

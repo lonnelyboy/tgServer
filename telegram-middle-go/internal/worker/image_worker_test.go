@@ -47,6 +47,17 @@ type fakeOcr struct{ res *ai.OcrResult }
 
 func (f fakeOcr) Recognize(context.Context, string, string) (*ai.OcrResult, error) { return f.res, nil }
 
+type mapOcr struct{ byImage map[string]*ai.OcrResult }
+
+func (f mapOcr) Recognize(_ context.Context, imageBase64, _ string) (*ai.OcrResult, error) {
+	return f.byImage[imageBase64], nil
+}
+
+func ocrOf(id string) fakeOcr {
+	n := 32
+	return fakeOcr{res: &ai.OcrResult{Lines: []string{id}, FirstLineLen: &n, CandidateEids: []string{id}}}
+}
+
 func jsonReply(over map[string]string) string {
 	m := map[string]string{"doc_type": "pix_receipt", "intent": "skip", "order_no": "", "payment_eid": "", "refund_eid": "", "uncertain_reason": ""}
 	for k, v := range over {
@@ -73,10 +84,12 @@ func makeWorker(t *testing.T, h *harness, o workerOpts) (*ImageWorker, *media.Me
 		}
 		zero := 0
 		g, err := ai.New(ai.Options{
-			Provider:   &fakeProvider{replies: replies},
-			Prompt:     h.pack.Prompt,
-			OrderNoCfg: h.pack.Config.OrderNo,
-			MaxRetries: &zero,
+			Provider:     &fakeProvider{replies: replies},
+			Prompt:       h.pack.Prompt,
+			TextPrompt:   h.pack.TextPrompt,
+			SerialPrompt: h.pack.SerialPrompt,
+			OrderNoCfg:   h.pack.Config.OrderNo,
+			MaxRetries:   &zero,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -100,15 +113,11 @@ func makeWorker(t *testing.T, h *harness, o workerOpts) (*ImageWorker, *media.Me
 
 func photoTask(t *testing.T, h *harness, store *media.MemoryStore, text string) (domain.InboundEvent, service.IntakeResult) {
 	t.Helper()
-	// 有图注 → 0ms 防抖直通（无图注会 BUFFERED，测试一律带图注）。
-	caption := text
-	if strings.TrimSpace(caption) == "" {
-		caption = "回单"
-	}
+	// 测试夹具关闭抖动，图片会立刻进入识别。
 	ev := h.userEvent(func(e *domain.InboundEvent) {
 		e.MsgType = domain.MsgPhoto
 		e.Media = photo
-		e.Text = caption
+		e.Text = text
 	})
 	r := h.handle(t, ev)
 	if err := store.Put(context.Background(), "photo:1001:1", media.Item{Base64: "aGVsbG8=", Mime: "image/jpeg"}); err != nil {
@@ -167,7 +176,7 @@ func TestL1OcrFastPathTrx(t *testing.T) {
 			CandidateEids: []string{eid},
 		}},
 	})
-	_, r := photoTask(t, h, store, "请查")
+	_, r := photoTask(t, h, store, "")
 	res := tick(t, w)
 	eq(t, "cmdsQueued", res.CmdsQueued, 1)
 	eq(t, "humanized", res.Humanized, 0)
@@ -187,10 +196,34 @@ func TestL1OcrFastPathTrx(t *testing.T) {
 	}
 }
 
+func TestCaptionCredentialPhotoUsesOcr(t *testing.T) {
+	h := makeHarness(t, nil)
+	w, store := makeWorker(t, h, workerOpts{
+		replies: []any{"TRX"},
+		ocr:     ocrOf(eid),
+	})
+	_, r := photoTask(t, h, store, "查下凭据")
+	eq(t, "cmdsQueued", tick(t, w).CmdsQueued, 1)
+	eq(t, "imageEid", h.task(t, r.TaskID).Payload["imageEid"], any(eid))
+	found := false
+	for _, l := range h.repo.Logs() {
+		if l.TierUsed == "L1" && strings.Contains(l.Reason, "L1_cmd:trx") {
+			found = true
+			break
+		}
+		if l.TierUsed == "L2_VISION" {
+			t.Fatalf("credential photo should not use vision, got %+v", l)
+		}
+	}
+	if !found {
+		t.Fatalf("expected L1 log, got %+v", h.repo.Logs())
+	}
+}
+
 // OCR/VLM 识别为 query_trx → 自动发 /trx → 机器人回包 → R12a 回商户单号
 func TestQueryTrxFlow(t *testing.T) {
 	h := makeHarness(t, nil)
-	w, store := makeWorker(t, h, workerOpts{replies: []any{jsonReply(map[string]string{"intent": "query_trx", "payment_eid": eid})}})
+	w, store := makeWorker(t, h, workerOpts{ocr: ocrOf(eid)})
 	ev, r := photoTask(t, h, store, "")
 
 	res := tick(t, w)
@@ -230,56 +263,113 @@ func TestQueryTrxFlow(t *testing.T) {
 	// 日志记录了模型与 tier
 	var found *domain.MessageLogInput
 	for _, l := range h.repo.Logs() {
-		if l.TierUsed == "L2_VISION" && l.Status == domain.LogReplied {
+		if l.TierUsed == "L1" && l.Status == domain.LogReplied {
 			l := l
 			found = &l
 			break
 		}
 	}
 	if found == nil {
-		t.Fatal("缺少 L2_VISION REPLIED 日志")
+		t.Fatal("缺少 L1 REPLIED 日志")
 	}
-	eq(t, "modelUsed", found.ModelUsed, "fake-vlm")
+	eq(t, "modelUsed", found.ModelUsed, "")
 	eq(t, "commandSent", found.CommandSent, "/trx "+eid)
 }
 
-// OCR/VLM 识别为 query_order（用户文字带订单号 + 图里有 EID）→ 发 /query → 流水号不一致 → 不对应（R10h2）
+// 有文字时先理解文字；订单号查单不再因为图里有 E 就改发 /trx
 func TestQueryOrderMismatch(t *testing.T) {
 	h := makeHarness(t, nil)
-	// OCR 有候选但非法 → 不走 L1 单号直通，交给 VLM 交叉核对
 	w, store := makeWorker(t, h, workerOpts{
-		replies: []any{jsonReply(map[string]string{"intent": "query_order", "order_no": "TX12345678", "payment_eid": eid})},
-		ocr:     fakeOcr{res: &ai.OcrResult{CandidateEids: []string{"NOT_A_VALID_EID"}}},
+		replies: []any{"QUERY"},
+		ocr:     fakeOcr{res: &ai.OcrResult{CandidateEids: []string{eid}}},
 	})
 	_, r := photoTask(t, h, store, "")
-	// 模拟用户文字里带订单号（直接构造 worker 输入）
 	if err := h.repo.PatchTask(context.Background(), r.TaskID, domain.TaskPatch{Payload: map[string]any{"userText": "订单号：TX12345678 查一下"}}); err != nil {
 		t.Fatal(err)
 	}
 
 	eq(t, "cmdsQueued", tick(t, w).CmdsQueued, 1)
-	task := h.task(t, r.TaskID)
-	eq(t, "source", task.Payload["source"], any("OrderNumber"))
-	eq(t, "imageState", task.Payload["imageState"], any("HAS_E"))
-	eq(t, "orderNo", task.Payload["orderNo"], any("TX12345678"))
+	eq(t, "command", pullAll(t, h)[0].Payload["command"], any("/query TX12345678"))
+}
 
-	cmds := pullAndAck(t, h)
-	eq(t, "command", cmds[0].Payload["command"], any("/query TX12345678"))
-	t2 := h.task(t, r.TaskID)
-
-	bot := h.botEvent(func(e *domain.InboundEvent) {
-		e.Text = "商户单号：TX12345678\n银行流水号：" + eidOther + "\n订单状态：SUCCESS 回调成功\n订单类型：代收"
-		e.ReplyToMsgID = payloadInt64(t, t2.Payload, "cmdMsgId")
+// 文字被理解成查订单号时，程序从用户文字拼接订单号并发 /query
+func TestPlainSkipUsesOrderNoFromText(t *testing.T) {
+	h := makeHarness(t, nil)
+	w, store := makeWorker(t, h, workerOpts{
+		replies: []any{"QUERY"},
+		ocr:     fakeOcr{res: &ai.OcrResult{CandidateEids: []string{"NOT_A_VALID_EID"}}},
 	})
-	decided := h.handle(t, bot)
-	eq(t, "ruleId", decided.RuleID, "R10h2")
-	eq(t, "replyText", decided.ReplyText, "不对应")
+	_, r := photoTask(t, h, store, "")
+	if err := h.repo.PatchTask(context.Background(), r.TaskID, domain.TaskPatch{Payload: map[string]any{"userText": "订单号：TX12345678 查一下"}}); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "cmdsQueued", tick(t, w).CmdsQueued, 1)
+	eq(t, "command", pullAll(t, h)[0].Payload["command"], any("/query TX12345678"))
+}
+
+func TestVagueCheckPhrase(t *testing.T) {
+	if !vagueCheckDefaultsToTrx("查下") || !vagueCheckDefaultsToTrx("帮我查一下") || !vagueCheckDefaultsToTrx("please check") {
+		t.Fatal("vague check should default to trx")
+	}
+	if vagueCheckDefaultsToTrx("查流水") || vagueCheckDefaultsToTrx("查下凭据") || vagueCheckDefaultsToTrx("查订单") {
+		t.Fatal("explicit request should not use the vague default")
+	}
+}
+
+func TestVagueCheckDefaultsToTrx(t *testing.T) {
+	h := makeHarness(t, nil)
+	w, store := makeWorker(t, h, workerOpts{
+		noGateway: true,
+		ocr:       ocrOf(eid),
+	})
+	_, r := photoTask(t, h, store, "查下")
+	eq(t, "cmdsQueued", tick(t, w).CmdsQueued, 1)
+	eq(t, "imageEid", h.task(t, r.TaskID).Payload["imageEid"], any(eid))
+	eq(t, "command", pullAll(t, h)[0].Payload["command"], any("/trx "+eid))
+	for _, l := range h.repo.Logs() {
+		if l.ModelUsed != "" || l.TierUsed == "L2_VISION" || l.TierUsed == "L2_TEXT" {
+			t.Fatalf("查下 should query the image without AI, got %+v", l)
+		}
+	}
+}
+
+func TestTextWantsSerialDoesNotSendTrx(t *testing.T) {
+	h := makeHarness(t, nil)
+	serial := "099c124e-6f13-49c3-aa62-33baac39470b"
+	w, store := makeWorker(t, h, workerOpts{
+		replies: []any{"SERIAL", serial},
+		ocr: fakeOcr{res: &ai.OcrResult{Lines: []string{
+			"Codigo da transacaoPagbank",
+			"099c124e-6f13-49c3-aa62-33baac3",
+			"9470b",
+			"Codigo da transacaoPix",
+			eid,
+		}}},
+	})
+	_, r := photoTask(t, h, store, "查流水")
+	res := tick(t, w)
+	eq(t, "cmdsQueued", res.CmdsQueued, 0)
+	eq(t, "state", h.task(t, r.TaskID).State, domain.StateSkipped)
+	eq(t, "outbound", len(pullAll(t, h)), 0)
+}
+
+func TestTextWantsSerialDoesNotReplyCredential(t *testing.T) {
+	h := makeHarness(t, nil)
+	w, store := makeWorker(t, h, workerOpts{
+		replies: []any{"SERIAL", eid},
+		ocr:     fakeOcr{res: &ai.OcrResult{Lines: []string{eid}, CandidateEids: []string{eid}}},
+	})
+	_, r := photoTask(t, h, store, "查流水")
+	res := tick(t, w)
+	eq(t, "cmdsQueued", res.CmdsQueued, 0)
+	eq(t, "state", h.task(t, r.TaskID).State, domain.StateSkipped)
+	eq(t, "outbound", len(pullAll(t, h)), 0)
 }
 
 // OCR/VLM 识别为 ask_order_no（只有 D 号）→ 回追问话术；用户补订单号 → /query 且来源切为 OrderNumber
 func TestAskOrderNoFlow(t *testing.T) {
 	h := makeHarness(t, nil)
-	w, store := makeWorker(t, h, workerOpts{replies: []any{jsonReply(map[string]string{"intent": "ask_order_no", "refund_eid": did})}})
+	w, store := makeWorker(t, h, workerOpts{ocr: ocrOf(did)})
 	ev, r := photoTask(t, h, store, "")
 
 	eq(t, "asksSent", tick(t, w).AsksSent, 1)
@@ -306,60 +396,72 @@ func TestAskOrderNoFlow(t *testing.T) {
 	eq(t, "command", pullAll(t, h)[0].Payload["command"], any("/query THRP1234567890"))
 }
 
-// AI 判定 skip → SKIPPED，不发任何消息
-func TestAiSkip(t *testing.T) {
+func TestCredentialPhotoWithoutOcrCredentialSkips(t *testing.T) {
 	h := makeHarness(t, nil)
-	w, store := makeWorker(t, h, workerOpts{replies: []any{jsonReply(map[string]string{"intent": "skip", "doc_type": "irrelevant", "uncertain_reason": "isbp"})}})
-	_, r := photoTask(t, h, store, "")
+	w, store := makeWorker(t, h, workerOpts{replies: []any{"TRX"}})
+	_, r := photoTask(t, h, store, "查下凭据")
 	eq(t, "skipped", tick(t, w).Skipped, 1)
 	eq(t, "state", h.task(t, r.TaskID).State, domain.StateSkipped)
 	eq(t, "outbound", len(pullAll(t, h)), 0)
 }
 
-// AI 判定 human → HUMAN + 工单（带模型给出的原因）
-func TestAiHuman(t *testing.T) {
-	h := makeHarness(t, nil)
-	w, store := makeWorker(t, h, workerOpts{replies: []any{jsonReply(map[string]string{"intent": "human", "uncertain_reason": "图片模糊看不清"})}})
-	_, r := photoTask(t, h, store, "")
-	eq(t, "humanized", tick(t, w).Humanized, 1)
-	eq(t, "state", h.task(t, r.TaskID).State, domain.StateHuman)
-	tickets := h.repo.Tickets()
-	eq(t, "tickets", len(tickets), 1)
-	eq(t, "reason", tickets[0].Input.Reason, "图片模糊看不清")
-	eq(t, "outbound", len(pullAll(t, h)), 0)
-}
-
-// 护栏拦截：OCR 首行 30 字符但 VLM 给了 32 位流水号（折行铁律）→ HUMAN + 工单
-func TestGuardrailLineJoin(t *testing.T) {
+func TestCredentialPhotoLineJoinDoesNotSendTrx(t *testing.T) {
 	h := makeHarness(t, nil)
 	n := 30
-	ocr := fakeOcr{res: &ai.OcrResult{Lines: []string{"E1823612020261215"}, FirstLineLen: &n, CandidateEids: []string{}}}
-	w, store := makeWorker(t, h, workerOpts{replies: []any{jsonReply(map[string]string{"intent": "query_trx", "payment_eid": eid})}, ocr: ocr})
-	_, r := photoTask(t, h, store, "")
+	ocr := fakeOcr{res: &ai.OcrResult{Lines: []string{"E1823612020261215"}, FirstLineLen: &n, CandidateEids: []string{eid}}}
+	w, store := makeWorker(t, h, workerOpts{replies: []any{"TRX"}, ocr: ocr})
+	_, r := photoTask(t, h, store, "查下凭据")
 	res := tick(t, w)
-	eq(t, "humanized", res.Humanized, 1)
 	eq(t, "cmdsQueued", res.CmdsQueued, 0)
-	eq(t, "state", h.task(t, r.TaskID).State, domain.StateHuman)
-	reason := h.repo.Tickets()[0].Input.Reason
-	if !strings.HasPrefix(reason, "guardrail:") || !strings.Contains(reason, "line_join_rule") {
-		t.Fatalf("ticket reason = %q", reason)
-	}
+	eq(t, "skipped", res.Skipped, 1)
+	eq(t, "state", h.task(t, r.TaskID).State, domain.StateSkipped)
 	eq(t, "outbound", len(pullAll(t, h)), 0)
 }
 
-// 无 OCR 结果（首行字符数未知）时放行
-func TestNoOcrPasses(t *testing.T) {
+func TestPurePhotoWithoutCredentialDoesNotCallAI(t *testing.T) {
 	h := makeHarness(t, nil)
-	w, store := makeWorker(t, h, workerOpts{replies: []any{jsonReply(map[string]string{"intent": "query_trx", "payment_eid": eid})}})
-	photoTask(t, h, store, "")
+	w, store := makeWorker(t, h, workerOpts{
+		noGateway: true,
+		replies:   []any{jsonReply(map[string]string{"intent": "query_trx", "payment_eid": eid})},
+	})
+	_, r := photoTask(t, h, store, "")
+	res := tick(t, w)
+	eq(t, "cmdsQueued", res.CmdsQueued, 0)
+	eq(t, "humanized", res.Humanized, 0)
+	eq(t, "skipped", res.Skipped, 1)
+	eq(t, "state", h.task(t, r.TaskID).State, domain.StateSkipped)
+	eq(t, "outbound", len(pullAll(t, h)), 0)
+}
+
+func TestPureAlbumOcrUsesEveryImage(t *testing.T) {
+	h := makeHarness(t, nil)
+	w, store := makeWorker(t, h, workerOpts{
+		noGateway: true,
+		ocr: mapOcr{byImage: map[string]*ai.OcrResult{
+			"Zmlyc3Q=": {Lines: []string{"no credential"}, CandidateEids: []string{}},
+			"c2Vjb25k": {Lines: []string{eid}, CandidateEids: []string{eid}},
+		}},
+	})
+	r := h.handle(t, h.userEvent(func(e *domain.InboundEvent) {
+		e.MsgType = domain.MsgAlbum
+		e.Media = []domain.MediaRef{{MediaKey: "photo:1001:1"}, {MediaKey: "photo:1001:2"}}
+		e.Text = ""
+	}))
+	if err := store.Put(context.Background(), "photo:1001:1", media.Item{Base64: "Zmlyc3Q=", Mime: "image/jpeg"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(context.Background(), "photo:1001:2", media.Item{Base64: "c2Vjb25k", Mime: "image/jpeg"}); err != nil {
+		t.Fatal(err)
+	}
 	eq(t, "cmdsQueued", tick(t, w).CmdsQueued, 1)
+	eq(t, "imageEid", h.task(t, r.TaskID).Payload["imageEid"], any(eid))
 }
 
 // AI 输出非法 JSON → HUMAN + 工单 ai_bad_json
 func TestAiBadJSON(t *testing.T) {
 	h := makeHarness(t, nil)
 	w, store := makeWorker(t, h, workerOpts{replies: []any{"不是 JSON"}})
-	_, r := photoTask(t, h, store, "")
+	_, r := photoTask(t, h, store, "查下凭据")
 	eq(t, "humanized", tick(t, w).Humanized, 1)
 	eq(t, "state", h.task(t, r.TaskID).State, domain.StateHuman)
 	eq(t, "reason", h.repo.Tickets()[0].Input.Reason, "ai_bad_json")
@@ -383,7 +485,7 @@ func TestMediaMissing(t *testing.T) {
 func TestAiNotConfigured(t *testing.T) {
 	h := makeHarness(t, nil)
 	w, store := makeWorker(t, h, workerOpts{noGateway: true})
-	_, r := photoTask(t, h, store, "")
+	_, r := photoTask(t, h, store, "查下凭据")
 	eq(t, "humanized", tick(t, w).Humanized, 1)
 	eq(t, "reason", h.repo.Tickets()[0].Input.Reason, "ai_not_configured")
 	eq(t, "state", h.task(t, r.TaskID).State, domain.StateHuman)
@@ -392,7 +494,7 @@ func TestAiNotConfigured(t *testing.T) {
 // 影子模式：只记录 SHADOW，不发命令、不建工单
 func TestShadowMode(t *testing.T) {
 	h := makeHarness(t, func(p *domain.GroupPolicy) { p.TestRecognize = true })
-	w, store := makeWorker(t, h, workerOpts{replies: []any{jsonReply(map[string]string{"intent": "query_trx", "payment_eid": eid})}})
+	w, store := makeWorker(t, h, workerOpts{ocr: ocrOf(eid)})
 	_, r := photoTask(t, h, store, "")
 	res := tick(t, w)
 	eq(t, "shadowed", res.Shadowed, 1)

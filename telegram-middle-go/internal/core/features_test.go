@@ -7,7 +7,7 @@ func TestFeatureFlagsTrxOnly(t *testing.T) {
 	if !f.Enabled(FeatureTrx) {
 		t.Fatal("trx should be on")
 	}
-	for _, id := range []string{FeatureQuery, FeatureAskOrder, FeaturePayoutReceipt, FeatureRate, FeatureFee, FeatureChannel} {
+	for _, id := range []string{FeatureQuery, FeatureAskOrder, FeaturePayoutReceipt, FeatureRate, FeatureFee, FeatureChannel, FeatureProcessSelf} {
 		if f.Enabled(id) {
 			t.Fatalf("%s should be off", id)
 		}

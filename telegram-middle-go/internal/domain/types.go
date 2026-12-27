@@ -127,28 +127,35 @@ type MediaRef struct {
 
 // InboundEvent 归一化后的入站事件（网关 protocol.ToInboundEvent 产出，intake 消费）。
 type InboundEvent struct {
-	TenantID       string     `json:"tenantId"`
-	EventID        string     `json:"eventId"`
-	AccountID      string     `json:"accountId"`
-	ChatID         int64      `json:"chatId"`
-	MsgID          int64      `json:"msgId"`
-	TopicRootID    int64      `json:"topicRootId"`
-	UserID         int64      `json:"userId"`
-	SenderKind     SenderKind `json:"senderKind"`
-	SenderUsername string     `json:"senderUsername,omitempty"`
-	SenderName     string     `json:"senderName,omitempty"`
-	FromBot        bool       `json:"fromBot"`
-	IsOut          bool       `json:"isOut"`
-	MsgType        MsgType    `json:"msgType"`
-	Text           string     `json:"text"`
-	ReplyToMsgID   int64      `json:"replyToMsgId"`
-	ReplyToText    string     `json:"replyToText,omitempty"`
-	GroupID        string     `json:"groupId"`
-	MediaGroupID   string     `json:"mediaGroupId,omitempty"`
-	RelatedMsgIDs  []int64    `json:"relatedMsgIds,omitempty"`
-	Media          []MediaRef `json:"media"`
-	Keyboard       []string   `json:"keyboard"`
-	MsgTsMs        int64      `json:"msgTsMs"`
+	TenantID        string           `json:"tenantId"`
+	EventID         string           `json:"eventId"`
+	AccountID       string           `json:"accountId"`
+	ChatID          int64            `json:"chatId"`
+	ChatTitle       string           `json:"chatTitle,omitempty"`
+	MsgID           int64            `json:"msgId"`
+	TopicRootID     int64            `json:"topicRootId"`
+	UserID          int64            `json:"userId"`
+	SenderKind      SenderKind       `json:"senderKind"`
+	SenderUsername  string           `json:"senderUsername,omitempty"`
+	SenderName      string           `json:"senderName,omitempty"`
+	FromBot         bool             `json:"fromBot"`
+	IsOut           bool             `json:"isOut"`
+	MsgType         MsgType          `json:"msgType"`
+	Text            string           `json:"text"`
+	ReplyToMsgID    int64            `json:"replyToMsgId"`
+	ReplyToText     string           `json:"replyToText,omitempty"`
+	GroupID         string           `json:"groupId"`
+	MediaGroupID    string           `json:"mediaGroupId,omitempty"`
+	RelatedMsgIDs   []int64          `json:"relatedMsgIds,omitempty"`
+	Media           []MediaRef       `json:"media"`
+	Keyboard        []string         `json:"keyboard"`
+	KeyboardButtons []KeyboardButton `json:"keyboardButtons,omitempty"`
+	MsgTsMs         int64            `json:"msgTsMs"`
+}
+
+type KeyboardButton struct {
+	Text string `json:"text"`
+	Type string `json:"type,omitempty"`
 }
 
 // GroupPolicy 群策略（tg_groups 一行）。

@@ -37,7 +37,9 @@ type PresenceInfo struct {
 	LastHeartbeatAt *string `json:"lastHeartbeatAt"`
 	ClientVersion   string  `json:"clientVersion"`
 	// ClientGroups 转发端 hello 时上报的监听群（仅记录）
-	ClientGroups   []int64 `json:"clientGroups"`
+	ClientGroups []int64 `json:"clientGroups"`
+	// ClientGroupTitles 勾选群标题，chatId → title
+	ClientGroupTitles map[int64]string `json:"clientGroupTitles,omitempty"`
 	Queued         int64   `json:"queued"`
 	LastError      string  `json:"lastError"`
 	EventsReceived int64   `json:"eventsReceived"`
@@ -62,6 +64,7 @@ func (p PresenceInfo) MarshalJSON() ([]byte, error) {
 type PresenceHelloInfo struct {
 	ClientVersion string
 	Groups        []int64
+	GroupTitles   map[int64]string
 }
 
 // PresenceHeartbeat heartbeat 时上报的客户端信息（对应 TS heartbeat 的 info 参数）。
@@ -144,6 +147,17 @@ func copyGroups(g []int64) []int64 {
 	return out
 }
 
+func copyGroupTitles(in map[int64]string) map[int64]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[int64]string, len(in))
+	for id, title := range in {
+		out[id] = title
+	}
+	return out
+}
+
 // WsHello WS 连接 + hello 成功（对应 TS wsHello）。
 func (s *Presence) WsHello(accountID string, info PresenceHelloInfo) {
 	s.mu.Lock()
@@ -166,6 +180,7 @@ func (s *Presence) WsHello(accountID string, info PresenceHelloInfo) {
 	e.hasLastSeen = true
 	p.ClientVersion = info.ClientVersion
 	p.ClientGroups = copyGroups(info.Groups)
+	p.ClientGroupTitles = copyGroupTitles(info.GroupTitles)
 	p.LastError = ""
 	p.Status = PresenceOnline
 }
@@ -209,6 +224,7 @@ func (s *Presence) HttpHello(accountID string, info PresenceHelloInfo) {
 	e.hasLastSeen = true
 	p.ClientVersion = info.ClientVersion
 	p.ClientGroups = copyGroups(info.Groups)
+	p.ClientGroupTitles = copyGroupTitles(info.GroupTitles)
 	p.LastError = ""
 	if !p.Connected {
 		p.Transport = "http"
@@ -307,6 +323,7 @@ func (s *Presence) compute(e *presenceEntry) PresenceInfo {
 		}
 	}
 	out.ClientGroups = copyGroups(e.info.ClientGroups)
+	out.ClientGroupTitles = copyGroupTitles(e.info.ClientGroupTitles)
 	return out
 }
 

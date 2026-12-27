@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS tg_message_logs (
     status          TEXT        NOT NULL
                     CHECK (status IN ('REPLIED', 'SKIPPED', 'HUMAN', 'SHADOW', 'TIMEOUT', 'FAILED')),
     reason          TEXT        NOT NULL DEFAULT '',
+    msg_ts_ms       BIGINT      NOT NULL DEFAULT 0, -- Telegram 原发送时间（毫秒）；0 = 未知
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (id, created_at)
 ) PARTITION BY RANGE (created_at);

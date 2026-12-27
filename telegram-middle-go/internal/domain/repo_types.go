@@ -68,6 +68,7 @@ type MessageLogInput struct {
 	LatencyMs     int
 	Status        LogStatus
 	Reason        string
+	MsgTsMs       int64
 }
 
 // OutboundOutcome ack 结果分类（TS：'SENT' | 'RETRY' | 'FAILED'）。

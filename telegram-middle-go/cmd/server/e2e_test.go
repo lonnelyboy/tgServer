@@ -115,6 +115,19 @@ func TestEndToEndForwarderClientThroughGateway(t *testing.T) {
 	})
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	{
+		req, _ := http.NewRequest(http.MethodPut, base+"/v1/admin/debounce", strings.NewReader(`{"seconds":0,"persist":false}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("x-admin-token", "adm-secret")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("PUT debounce status = %d", resp.StatusCode)
+		}
+	}
 	adminPost := func(path, body string, want int) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, base+path, strings.NewReader(body))

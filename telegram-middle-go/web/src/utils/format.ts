@@ -11,6 +11,16 @@ function parseDate(value: string | number | Date | null | undefined): Date | nul
   return d
 }
 
+/** 消息日志时间：优先 Telegram 原发送时间 msg_ts_ms，旧数据回落到入库时间 created_at */
+export function formatLogTime(
+  msgTsMs: number | null | undefined,
+  createdAt: string | null | undefined,
+  fallback = '—',
+): string {
+  if (typeof msgTsMs === 'number' && msgTsMs > 0) return formatTime(msgTsMs, fallback)
+  return formatTime(createdAt, fallback)
+}
+
 /** ISO 时间 → 本地时区 `YYYY-MM-DD HH:mm:ss`；空/非法 → 占位符 */
 export function formatTime(value: string | number | Date | null | undefined, fallback = '—'): string {
   const d = parseDate(value)

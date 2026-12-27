@@ -270,6 +270,7 @@ func (r *MemoryRepository) ListLogs(_ context.Context, filter domain.LogFilter) 
 			LatencyMs:     in.LatencyMs,
 			Status:        in.Status,
 			Reason:        in.Reason,
+			MsgTsMs:       in.MsgTsMs,
 			CreatedAt:     l.createdAt,
 		})
 	}

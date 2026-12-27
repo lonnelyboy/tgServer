@@ -116,29 +116,33 @@ func (s *Server) handleLegacyEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.deps.KillSwitch.Enabled() {
+		if s.deps.Stats != nil {
+			s.deps.Stats.IncReceived()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"action": "IGNORED", "reason": "kill_switch"})
 		return
 	}
 
 	nowMs := s.now().UnixMilli()
 	ev := domain.InboundEvent{
-		TenantID:     "default",
-		EventID:      fmt.Sprintf("%s:%d:%d", accountID, int64(chatID), int64(msgID)),
-		AccountID:    accountID,
-		ChatID:       int64(chatID),
-		MsgID:        int64(msgID),
-		TopicRootID:  0,
-		UserID:       0,
-		SenderKind:   domain.SenderUser,
-		FromBot:      false,
-		IsOut:        false,
-		MsgType:      domain.MsgText,
-		Text:         "",
-		ReplyToMsgID: 0,
-		GroupID:      strconv.FormatInt(int64(chatID), 10),
-		Media:        []domain.MediaRef{},
-		Keyboard:     []string{},
-		MsgTsMs:      nowMs,
+		TenantID:        "default",
+		EventID:         fmt.Sprintf("%s:%d:%d", accountID, int64(chatID), int64(msgID)),
+		AccountID:       accountID,
+		ChatID:          int64(chatID),
+		MsgID:           int64(msgID),
+		TopicRootID:     0,
+		UserID:          0,
+		SenderKind:      domain.SenderUser,
+		FromBot:         false,
+		IsOut:           false,
+		MsgType:         domain.MsgText,
+		Text:            "",
+		ReplyToMsgID:    0,
+		GroupID:         strconv.FormatInt(int64(chatID), 10),
+		Media:           []domain.MediaRef{},
+		Keyboard:        []string{},
+		KeyboardButtons: []domain.KeyboardButton{},
+		MsgTsMs:         nowMs,
 	}
 	if v, ok := body["tenantId"].(string); ok {
 		ev.TenantID = v
@@ -160,6 +164,9 @@ func (s *Server) handleLegacyEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, ok := body["senderName"].(string); ok {
 		ev.SenderName = v
+	}
+	if v, ok := body["chatTitle"].(string); ok {
+		ev.ChatTitle = strings.TrimSpace(v)
 	}
 	if v, ok := body["fromBot"].(bool); ok && v {
 		ev.FromBot = true
@@ -207,8 +214,25 @@ func (s *Server) handleLegacyEvent(w http.ResponseWriter, r *http.Request) {
 	if arr, ok := body["keyboard"].([]any); ok {
 		for _, item := range arr {
 			if v, ok := item.(string); ok {
+				if v == "" {
+					continue
+				}
 				ev.Keyboard = append(ev.Keyboard, v)
+				ev.KeyboardButtons = append(ev.KeyboardButtons, domain.KeyboardButton{Text: v})
+				continue
 			}
+			obj, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			text, _ := obj["text"].(string)
+			text = strings.TrimSpace(text)
+			if text == "" {
+				continue
+			}
+			typ, _ := obj["type"].(string)
+			ev.Keyboard = append(ev.Keyboard, text)
+			ev.KeyboardButtons = append(ev.KeyboardButtons, domain.KeyboardButton{Text: text, Type: strings.TrimSpace(typ)})
 		}
 	}
 

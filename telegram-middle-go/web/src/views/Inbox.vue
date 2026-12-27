@@ -1,347 +1,519 @@
 <script setup lang="ts">
-// 会话（群中心）：左群列表；右「收」「发」分开，默认只看收。
-// 当前群可直接开关启用 / 影子 / 人工（全量 PUT，与群管理页同一接口）。
-// WebSocket /v1/admin/ws 即时刷新（30s 兜底轮询）。
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+// 实时消息页：入站消息和处理回复立刻出现，并显示 Telegram 发送时间戳。
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as adminApi from '@/api/admin'
-import type { GroupPolicy, GroupPolicyInput, LogRow, OutboundRow } from '@/types/admin'
-import { formatTime, truncate } from '@/utils/format'
+import type { LiveMessage, LogRow } from '@/types/admin'
+import { formatLogTime, formatTime } from '@/utils/format'
 import { usePolling } from '@/composables/usePolling'
 import { useAdminLive, type AdminLiveEvent } from '@/composables/useAdminLive'
 import PageHeader from '@/components/PageHeader.vue'
-import StatusTag from '@/components/StatusTag.vue'
 
-type Direction = 'in' | 'out'
-type TabKey = 'in' | 'out'
-type PolicySwitch = 'enabled' | 'test_recognize' | 'human_takeover'
-
-/** 左侧会话列表：优先群策略，没有策略时用近期日志里的 chat_id 兜底 */
-interface InboxChat {
+interface ChatItem {
   chat_id: number
   title: string
-  account_id: string
-  enabled?: boolean
-  human_takeover?: boolean
-  test_recognize?: boolean
-  fromLogs?: boolean
 }
 
-interface TimelineItem {
+interface FeedItem {
   key: string
-  direction: Direction
-  at: string
-  sortMs: number
+  chat_id: number
+  account_id: string
+  title: string
+  msg_id: number
+  sender: string
+  sender_kind: string
+  from_bot: boolean
   text: string
-  status: string
-  reason: string
-  meta: string
-  mediaKeys: string[]
-  replyToMsgId: number
-  replyToText: string
-  log?: LogRow
-  outbound?: OutboundRow
+  msg_ts_ms: number
+  received_at_ms: number
+  media_keys: string[]
+  keyboard: string[]
+  keyboard_buttons: Array<{ text: string; type: string }>
+  related_msg_ids: number[]
+  reply_to_msg_id: number
+  reply_to_text: string
+  judge_reason: string
+  judge_command: string
+  judge_status: string
 }
 
 const route = useRoute()
 const router = useRouter()
 
-const groups = ref<InboxChat[]>([])
-const policies = ref<Record<number, GroupPolicy>>({})
-const groupsLoading = ref(false)
-const groupQ = ref('')
+const kInboxChat = 'opsbot.inbox.chat'
+
+const chats = ref<ChatItem[]>([])
 const selectedChatId = ref<number | null>(null)
-const policySaving = ref(false)
-const policyCreating = ref(false)
-const bulkShadowSaving = ref(false)
-
-const policyCount = computed(() => Object.keys(policies.value).length)
-const shadowOnCount = computed(() =>
-  Object.values(policies.value).filter((p) => p.test_recognize).length,
-)
-
-const tab = ref<TabKey>('in')
-const logs = ref<LogRow[]>([])
-const outbound = ref<OutboundRow[]>([])
-const msgLoading = ref(false)
+const liveItems = ref<LiveMessage[]>([])
+const logItems = ref<LogRow[]>([])
+const loading = ref(false)
 const lastUpdated = ref<Date | null>(null)
+const listEl = ref<HTMLElement | null>(null)
+const chatsEl = ref<HTMLElement | null>(null)
+const stickToTop = ref(true)
+const clickingKey = ref('')
+let feedSeq = 0
 
-const filteredGroups = computed(() => {
-  const q = groupQ.value.trim().toLowerCase()
-  if (!q) return groups.value
-  return groups.value.filter((g) => {
-    const title = (g.title || '').toLowerCase()
-    const id = String(g.chat_id)
-    return title.includes(q) || id.includes(q)
-  })
+const chatTitle = computed(() => {
+  const map = new Map<number, string>()
+  for (const chat of chats.value) map.set(chat.chat_id, chat.title)
+  return map
 })
 
-const selectedGroup = computed(() => {
-  if (selectedChatId.value === null) return null
-  return groups.value.find((g) => g.chat_id === selectedChatId.value) ?? null
-})
-
-const selectedPolicy = computed(() => {
-  const chatId = selectedChatId.value
-  if (chatId === null) return null
-  return policies.value[chatId] ?? null
-})
-
-function syncChatFlags(policy: GroupPolicy): void {
-  const chat = groups.value.find((g) => g.chat_id === policy.chat_id)
-  if (!chat) return
-  chat.title = policy.title || chat.title
-  chat.account_id = policy.account_id || chat.account_id
-  chat.enabled = policy.enabled
-  chat.human_takeover = policy.human_takeover
-  chat.test_recognize = policy.test_recognize
-  chat.fromLogs = false
-}
-
-function toPolicyInput(policy: GroupPolicy): GroupPolicyInput {
-  const { chat_id: _chatId, policy_version: _version, ...rest } = policy
-  return { ...rest }
-}
-
-async function patchSelectedPolicy(field: PolicySwitch, value: boolean): Promise<void> {
-  const policy = selectedPolicy.value
-  if (!policy || policySaving.value) return
-  const before = { ...policy }
-  const next: GroupPolicy = { ...policy, [field]: value }
-  policies.value = { ...policies.value, [policy.chat_id]: next }
-  syncChatFlags(next)
-  policySaving.value = true
-  try {
-    const res = await adminApi.updateGroup(policy.chat_id, {
-      ...toPolicyInput(policy),
-      [field]: value,
-    })
-    if (res.group) {
-      policies.value = { ...policies.value, [res.group.chat_id]: res.group }
-      syncChatFlags(res.group)
+function mergedAwayKeys(rows: LiveMessage[]): Set<string> {
+  const hide = new Set<string>()
+  for (const row of rows) {
+    const ids = row.related_msg_ids ?? []
+    if (ids.length < 2) continue
+    for (const id of ids) {
+      if (id !== row.msg_id) hide.add(`${row.chat_id}:${id}`)
     }
-    ElMessage.success(field === 'test_recognize' ? (value ? '已开启影子模式' : '已关闭影子模式') : '已保存')
-  } catch {
-    policies.value = { ...policies.value, [before.chat_id]: before }
-    syncChatFlags(before)
-  } finally {
-    policySaving.value = false
   }
+  return hide
 }
 
-async function createSelectedPolicy(): Promise<void> {
-  const chat = selectedGroup.value
-  if (!chat || policyCreating.value) return
-  if (!chat.account_id) {
-    ElMessage.warning('缺少 account_id，无法创建策略')
-    return
+function judgeOf(chatId: number, msgId: number): { reason: string; command: string; status: string } {
+  const rows = logItems.value
+    .filter((row) => row.chat_id === chatId && row.anchor_msg_id === msgId)
+    .sort((a, b) => a.id - b.id)
+  const reasons: string[] = []
+  let command = ''
+  let status = ''
+  for (const row of rows) {
+    if (row.reason && !reasons.includes(row.reason)) reasons.push(row.reason)
+    if (row.command_sent) command = row.command_sent
+    if (row.status) status = row.status
   }
-  policyCreating.value = true
-  try {
-    const res = await adminApi.createGroup({
-      chat_id: chat.chat_id,
-      account_id: chat.account_id,
-      title: chat.title || String(chat.chat_id),
+  return { reason: reasons.join(' → '), command, status }
+}
+
+const feed = computed((): FeedItem[] => {
+  const byKey = new Map<string, FeedItem>()
+  const hidden = mergedAwayKeys(liveItems.value)
+  for (const row of logItems.value) {
+    const key = `${row.chat_id}:${row.anchor_msg_id}`
+    if (hidden.has(key)) continue
+    const judge = judgeOf(row.chat_id, row.anchor_msg_id)
+    byKey.set(key, {
+      key,
+      chat_id: row.chat_id,
+      account_id: row.account_id || '',
+      title: chatLabel(row.chat_id, chatTitle.value.get(row.chat_id)),
+      msg_id: row.anchor_msg_id,
+      sender: row.user_id ? String(row.user_id) : row.account_id || '—',
+      sender_kind: row.from_bot ? 'bot' : 'user',
+      from_bot: row.from_bot,
+      text: row.user_text || '',
+      msg_ts_ms: row.msg_ts_ms,
+      received_at_ms: Date.parse(row.created_at) || 0,
+      media_keys: row.media_keys ?? [],
+      keyboard: [],
+      keyboard_buttons: [],
+      related_msg_ids: [],
+      reply_to_msg_id: row.reply_to_msg_id || 0,
+      reply_to_text: row.reply_to_text || '',
+      judge_reason: judge.reason,
+      judge_command: judge.command,
+      judge_status: judge.status,
     })
-    if (res.group) {
-      policies.value = { ...policies.value, [res.group.chat_id]: res.group }
-      syncChatFlags(res.group)
-      ElMessage.success('已创建群策略')
-    }
-  } finally {
-    policyCreating.value = false
   }
-}
-
-async function bulkSetShadow(on: boolean): Promise<void> {
-  if (bulkShadowSaving.value || policyCount.value === 0) return
-  const action = on ? '开启' : '关闭'
-  try {
-    await ElMessageBox.confirm(
-      `确认对全部 ${policyCount.value} 个群${action}影子模式？`,
-      `${action}全部影子`,
-      { type: 'warning', confirmButtonText: action, cancelButtonText: '取消' },
+  for (const row of liveItems.value) {
+    const key = row.sender_kind === 'reply' ? `${row.chat_id}:reply:${row.msg_id}` : `${row.chat_id}:${row.msg_id}`
+    if (hidden.has(key)) continue
+    const prev = byKey.get(key)
+    byKey.set(key, {
+      key,
+      chat_id: row.chat_id,
+      account_id: row.account_id || prev?.account_id || '',
+      title: chatLabel(row.chat_id, row.chat_title || chatTitle.value.get(row.chat_id) || prev?.title),
+      msg_id: row.msg_id,
+      sender: row.sender_name || row.sender_username || (row.user_id ? String(row.user_id) : prev?.sender || '—'),
+      sender_kind: row.sender_kind || (row.from_bot ? 'bot' : prev?.sender_kind || 'user'),
+      from_bot: Boolean(row.from_bot || row.sender_kind === 'bot' || prev?.from_bot),
+      text: row.text || prev?.text || '',
+      msg_ts_ms: row.msg_ts_ms || prev?.msg_ts_ms || 0,
+      received_at_ms: row.received_at_ms || prev?.received_at_ms || 0,
+      media_keys: row.media_keys?.length ? row.media_keys : prev?.media_keys ?? [],
+      keyboard: row.keyboard?.length ? row.keyboard : prev?.keyboard ?? [],
+      keyboard_buttons: keyboardButtonsOf(row, prev),
+      related_msg_ids: row.related_msg_ids?.length ? row.related_msg_ids : prev?.related_msg_ids ?? [],
+      reply_to_msg_id: row.reply_to_msg_id || prev?.reply_to_msg_id || 0,
+      reply_to_text: row.reply_to_text || prev?.reply_to_text || '',
+      judge_reason: prev?.judge_reason || '',
+      judge_command: prev?.judge_command || '',
+      judge_status: prev?.judge_status || '',
+    })
+  }
+  for (const row of logItems.value) {
+    const text = (row.final_reply || '').trim()
+    if (!text) continue
+    const exists = Array.from(byKey.values()).some(
+      (item) =>
+        item.sender_kind === 'reply' &&
+        item.chat_id === row.chat_id &&
+        item.reply_to_msg_id === row.anchor_msg_id &&
+        item.text === text,
     )
-  } catch {
-    return
+    if (exists) continue
+    const key = `${row.chat_id}:logreply:${row.id}`
+    byKey.set(key, {
+      key,
+      chat_id: row.chat_id,
+      account_id: row.account_id || '',
+      title: chatLabel(row.chat_id, chatTitle.value.get(row.chat_id)),
+      msg_id: -row.id,
+      sender: '处理回复',
+      sender_kind: 'reply',
+      from_bot: false,
+      text,
+      msg_ts_ms: Date.parse(row.created_at) || row.msg_ts_ms,
+      received_at_ms: Date.parse(row.created_at) || 0,
+      media_keys: [],
+      keyboard: [],
+      keyboard_buttons: [],
+      related_msg_ids: [],
+      reply_to_msg_id: row.anchor_msg_id || 0,
+      reply_to_text: row.user_text || '',
+      judge_reason: '',
+      judge_command: '',
+      judge_status: '',
+    })
   }
-  bulkShadowSaving.value = true
-  try {
-    const res = await adminApi.bulkGroupFlags({ test_recognize: on })
-    await loadGroups()
-    ElMessage.success(`${action}影子：更新 ${res.updated} / ${res.total}`)
-  } finally {
-    bulkShadowSaving.value = false
-  }
-}
-
-function outboundText(row: OutboundRow): string {
-  const p = row.payload ?? {}
-  const text = typeof p.text === 'string' ? p.text : ''
-  const command = typeof p.command === 'string' ? p.command : ''
-  return text || command || row.action_type || ''
-}
-
-function toMs(value: string | null | undefined): number {
-  if (!value) return 0
-  const t = Date.parse(value)
-  return Number.isFinite(t) ? t : 0
-}
+  const items = Array.from(byKey.values())
+  const chatId = selectedChatId.value
+  const filtered = chatId === null ? items : items.filter((item) => Number(item.chat_id) === chatId)
+  filtered.sort((a, b) => {
+    const at = a.msg_ts_ms || a.received_at_ms
+    const bt = b.msg_ts_ms || b.received_at_ms
+    if (at !== bt) return bt - at
+    return b.msg_id - a.msg_id
+  })
+  return filtered
+})
 
 function mediaUrl(key: string): string {
   return `/v1/admin/media/${encodeURIComponent(key)}`
 }
 
-const timeline = computed((): TimelineItem[] => {
-  const items: TimelineItem[] = []
-  if (tab.value === 'in') {
-    for (const row of logs.value) {
-      items.push({
-        key: `in-${row.id}`,
-        direction: 'in',
-        at: row.created_at,
-        sortMs: toMs(row.created_at),
-        text: row.user_text || '',
-        status: row.status,
-        reason: row.reason || '',
-        meta: row.tier_used || '',
-        mediaKeys: row.media_keys ?? [],
-        replyToMsgId: row.reply_to_msg_id || 0,
-        replyToText: row.reply_to_text || '',
-        log: row,
-      })
-    }
-  } else {
-    for (const row of outbound.value) {
-      const at = row.updated_at || row.created_at || ''
-      items.push({
-        key: `out-${row.id}-${row.idempotency_key}`,
-        direction: 'out',
-        at,
-        sortMs: toMs(at),
-        text: outboundText(row),
-        status: row.state,
-        reason: row.last_error || '',
-        meta: row.action_type || '',
-        mediaKeys: [],
-        replyToMsgId: row.reply_to_msg_id || 0,
-        replyToText: '',
-        outbound: row,
-      })
-    }
+function keyboardButtonsOf(
+  row: LiveMessage,
+  prev?: FeedItem,
+): Array<{ text: string; type: string }> {
+  if (row.keyboard_buttons?.length) {
+    return row.keyboard_buttons
+      .filter((button) => button.text)
+      .map((button) => ({ text: button.text, type: button.type || '' }))
   }
-  items.sort((a, b) => {
-    if (a.sortMs !== b.sortMs) return b.sortMs - a.sortMs
-    return a.key < b.key ? 1 : -1
-  })
-  return items
-})
+  if (row.keyboard?.length) {
+    return row.keyboard.map((text) => ({ text, type: '' }))
+  }
+  return prev?.keyboard_buttons ?? []
+}
 
-async function loadGroups(): Promise<void> {
-  groupsLoading.value = groups.value.length === 0
-  try {
-    const [groupRes, logRes] = await Promise.all([
-      adminApi.listGroups({ page: 1, page_size: 200 }),
-      adminApi.listLogs({ page: 1, page_size: 200 }),
-    ])
-    const nextPolicies: Record<number, GroupPolicy> = {}
-    const byId = new Map<number, InboxChat>()
-    for (const g of groupRes.items ?? []) {
-      nextPolicies[g.chat_id] = g
-      byId.set(g.chat_id, {
-        chat_id: g.chat_id,
-        title: g.title || String(g.chat_id),
-        account_id: g.account_id || '',
-        enabled: g.enabled,
-        human_takeover: g.human_takeover,
-        test_recognize: g.test_recognize,
-      })
-    }
-    // 内存仓重启后群策略常为空；用近期日志补出左侧会话，否则页面一直「没有匹配的群」
-    for (const row of logRes.items ?? []) {
-      const existing = byId.get(row.chat_id)
-      if (existing) continue
-      byId.set(row.chat_id, {
-        chat_id: row.chat_id,
-        title: String(row.chat_id),
-        account_id: row.account_id || '',
-        fromLogs: true,
-      })
-    }
-    policies.value = nextPolicies
-    groups.value = Array.from(byId.values()).sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
-    if (selectedChatId.value === null && groups.value.length > 0) {
-      const fromQuery = parseChatIdQuery()
-      if (fromQuery !== null) {
-        selectedChatId.value = fromQuery
-      } else {
-        selectedChatId.value = groups.value[0].chat_id
-        syncQuery(selectedChatId.value)
-      }
-    }
-  } finally {
-    groupsLoading.value = false
+function buttonTypeLabel(type: string): string {
+  switch (type) {
+    case 'callback':
+      return '回调'
+    case 'callback_with_password':
+      return '回调(密码)'
+    case 'url':
+      return '链接'
+    case 'copy_text':
+      return '复制'
+    case 'web_view':
+    case 'simple_web_view':
+      return '网页'
+    case 'switch_inline':
+    case 'switch_inline_same':
+      return '内联'
+    case 'game':
+      return '游戏'
+    case 'buy':
+      return '支付'
+    case 'auth':
+      return '登录'
+    case 'user_profile':
+      return '资料'
+    case 'request_phone':
+      return '手机号'
+    case 'request_location':
+      return '位置'
+    case 'request_poll':
+      return '投票'
+    case 'request_peer':
+      return '选人'
+    case 'disabled':
+      return '不可用'
+    case 'default':
+      return '普通'
+    case 'suggest_accept':
+      return '建议接受'
+    case 'suggest_decline':
+      return '建议拒绝'
+    case 'suggest_change':
+      return '建议修改'
+    case 'create_bot':
+      return '创建机器人'
+    default:
+      return type ? type : '未知'
   }
 }
 
-async function loadMessages(): Promise<void> {
-  const chatId = selectedChatId.value
-  if (chatId === null) {
-    logs.value = []
-    outbound.value = []
+function canClickButton(type: string): boolean {
+  return type === '' || type === 'callback' || type === 'callback_with_password'
+}
+
+function senderTypeLabel(item: FeedItem): string {
+  if (item.sender_kind === 'reply') return '处理回复'
+  if (item.from_bot || item.sender_kind === 'bot') return '机器人'
+  if (item.sender_kind === 'self_out') return '本号'
+  if (item.sender_kind === 'channel') return '频道'
+  if (item.sender_kind === 'support') return '客服'
+  return '用户'
+}
+
+function messageBody(item: FeedItem): string {
+  if (item.text) return item.text
+  if (item.media_keys.length) return '（图片）'
+  if (item.keyboard.length) return ''
+  return '（空）'
+}
+
+function reasonLabel(reason: string): string {
+  const map: Record<string, string> = {
+    group_disabled: '群未勾选，不处理',
+    slash_command: '斜杠命令，跳过',
+    chitchat: '闲聊，不发 /trx',
+    no_rule_matched: '像业务消息，但没抽出可查的号',
+    support_speech: '运营客服发言，不查单',
+    support_already_handled: '客服已处理或已引用，跳过',
+    self_echo: '本号刚发出的命令回声，跳过',
+    self_or_channel: '本号或频道消息，跳过',
+    other_bot: '其他机器人消息，跳过',
+    no_waiting_task: '机器人回包，但没有等待中的查单',
+    message_too_old: '消息过旧，跳过',
+    human_takeover: '人工接管，跳过',
+    debouncing: '抖动合并中',
+    'text_query:BankFlow': '文字抽出 E 流水，发出 /trx',
+    'text_query_shadow:BankFlow': '文字抽出 E 流水，影子模式未发送',
+    'L1_cmd:trx': '图片 OCR 抽出 E 凭据，发出 /trx',
+    credential_not_found: '纯图片未识别出凭据，不发 /trx，也不回消息',
+    credential_conflict: '纯图片识别出多个不同凭据，不发 /trx，也不回消息',
+    'L2_VISION_cmd:trx': '视觉识别抽出 E 流水，发出 /trx',
+    'L2_TEXT_cmd:query': '文字理解成查订单号，发出 /query',
+    text_not_trx: '文字不是在查凭据，不发 /trx',
+    serial_read: '文字是在要流水号，已读图。不是 TRX 凭据流程，不回消息',
+    serial_not_found: '文字是在要流水号，但图上没有读到可回复的流水号',
+    serial_unreadable: '文字是在要流水号，但图上的流水号看不清',
+    text_unclear: '看不出文字要做什么，转人工',
+    bot_reply_timeout_abnormal_reply: '等待机器人超时，已回异常话术',
+    bot_reply_timeout: '等待机器人超时',
+  }
+  if (map[reason]) return map[reason]
+  if (reason.startsWith('rule:')) return `回包裁决 ${reason.slice(5)}`
+  if (reason.startsWith('feature_off:')) return `功能已关闭 ${reason.slice(12)}`
+  return reason
+}
+
+function judgeText(item: FeedItem): string {
+  if (item.sender_kind === 'reply') return ''
+  const parts: string[] = []
+  if (item.judge_reason) {
+    parts.push(item.judge_reason.split(' → ').map(reasonLabel).join(' → '))
+  }
+  if (item.judge_command) parts.push(`发出 ${item.judge_command}`)
+  if (item.judge_status) parts.push(item.judge_status)
+  return parts.join(' · ')
+}
+
+async function clickButton(item: FeedItem, button: string): Promise<void> {
+  if (!item.account_id || clickingKey.value) return
+  try {
+    await ElMessageBox.confirm(`确认点击「${button}」？`, '点击按钮', {
+      type: 'warning',
+      confirmButtonText: '点击',
+      cancelButtonText: '取消',
+    })
+  } catch {
     return
   }
-  msgLoading.value = logs.value.length === 0 && outbound.value.length === 0
+  const key = `${item.key}:${button}`
+  clickingKey.value = key
   try {
-    const [logRes, outRes] = await Promise.all([
-      adminApi.listLogs({ chat_id: chatId, page: 1, page_size: 100 }),
-      adminApi.listOutbound({ chat_id: chatId, page: 1, page_size: 100 }),
-    ])
-    logs.value = logRes.items ?? []
-    outbound.value = outRes.items ?? []
-    lastUpdated.value = new Date()
+    await adminApi.clickLiveButton({ chat_id: item.chat_id, msg_id: item.msg_id, button })
+    ElMessage.success(`已下发点击「${button}」`)
   } finally {
-    msgLoading.value = false
+    clickingKey.value = ''
+  }
+}
+
+function chatLabel(chatId: number, title?: string): string {
+  const name = (title || '').trim()
+  return name && name !== String(chatId) ? name : String(chatId)
+}
+
+function asChatId(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isSafeInteger(n) && n !== 0 ? n : null
+}
+
+function readSavedChat(): number | null {
+  return asChatId(sessionStorage.getItem(kInboxChat))
+}
+
+function saveSelected(chatId: number | null): void {
+  if (chatId === null) sessionStorage.removeItem(kInboxChat)
+  else sessionStorage.setItem(kInboxChat, String(chatId))
+}
+
+async function withFeedAnchor(mutate: () => void): Promise<void> {
+  const el = listEl.value
+  const stick = !el || el.scrollTop < 24
+  const prevHeight = el?.scrollHeight ?? 0
+  const prevTop = el?.scrollTop ?? 0
+  mutate()
+  await nextTick()
+  const next = listEl.value
+  if (!next) return
+  if (stick) next.scrollTop = 0
+  else next.scrollTop = prevTop + (next.scrollHeight - prevHeight)
+}
+
+async function keepChatScroll(mutate: () => void): Promise<void> {
+  const top = chatsEl.value?.scrollTop ?? 0
+  mutate()
+  await nextTick()
+  if (chatsEl.value) chatsEl.value.scrollTop = top
+}
+
+function upsertLive(msg: LiveMessage): void {
+  const chatId = asChatId(msg.chat_id)
+  const msgId = Number(msg.msg_id)
+  const next = liveItems.value.filter((item) => !(Number(item.chat_id) === chatId && Number(item.msg_id) === msgId))
+  next.unshift(msg)
+  if (next.length > 500) next.length = 500
+  liveItems.value = next
+  rememberChat(msg.chat_id, msg.chat_title)
+}
+
+function rememberChat(chatId: number, title?: string): void {
+  const id = asChatId(chatId)
+  if (id === null) return
+  const nextTitle = chatLabel(id, title)
+  const existing = chats.value.find((chat) => Number(chat.chat_id) === id)
+  if (!existing) {
+    void keepChatScroll(() => {
+      chats.value = [...chats.value, { chat_id: id, title: nextTitle }].sort((a, b) =>
+        a.title.localeCompare(b.title, 'zh-CN'),
+      )
+    })
+    return
+  }
+  if (nextTitle === String(id) || existing.title === nextTitle) return
+  void keepChatScroll(() => {
+    chats.value = chats.value
+      .map((chat) => (Number(chat.chat_id) === id ? { ...chat, title: nextTitle } : chat))
+      .sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
+  })
+}
+
+function rememberLiveTitles(rows: LiveMessage[]): void {
+  for (const row of rows) rememberChat(row.chat_id, row.chat_title)
+}
+
+async function loadChats(): Promise<void> {
+  const [groupRes, logRes, liveRes, watchedRes] = await Promise.all([
+    adminApi.listGroups({ page: 1, page_size: 200 }),
+    adminApi.listLogs({ page: 1, page_size: 200 }),
+    adminApi.listLiveMessages({ limit: 200 }),
+    adminApi.listWatchedGroups(),
+  ])
+  const byId = new Map<number, ChatItem>()
+  for (const g of groupRes.items ?? []) {
+    byId.set(g.chat_id, { chat_id: g.chat_id, title: chatLabel(g.chat_id, g.title) })
+  }
+  for (const g of watchedRes.items ?? []) {
+    const title = chatLabel(g.chat_id, g.title)
+    const current = byId.get(g.chat_id)
+    if (!current) {
+      byId.set(g.chat_id, { chat_id: g.chat_id, title })
+    } else if (title !== String(g.chat_id)) {
+      current.title = title
+    }
+  }
+  for (const row of logRes.items ?? []) {
+    if (!byId.has(row.chat_id)) byId.set(row.chat_id, { chat_id: row.chat_id, title: String(row.chat_id) })
+  }
+  for (const row of [...(liveRes.items ?? []), ...liveItems.value]) {
+    const current = byId.get(row.chat_id)
+    const title = chatLabel(row.chat_id, row.chat_title)
+    if (!current) {
+      byId.set(row.chat_id, { chat_id: row.chat_id, title })
+    } else if (title !== String(row.chat_id)) {
+      current.title = title
+    }
+  }
+  await keepChatScroll(() => {
+    chats.value = Array.from(byId.values()).sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
+  })
+}
+
+async function loadFeed(): Promise<void> {
+  const seq = ++feedSeq
+  const chatId = selectedChatId.value
+  loading.value = feed.value.length === 0
+  try {
+    const [liveRes, logRes] = await Promise.all([
+      adminApi.listLiveMessages(chatId === null ? { limit: 200 } : { chat_id: chatId, limit: 200 }),
+      adminApi.listLogs(chatId === null ? { page: 1, page_size: 200 } : { chat_id: chatId, page: 1, page_size: 200 }),
+    ])
+    if (seq !== feedSeq || selectedChatId.value !== chatId) return
+    await withFeedAnchor(() => {
+      liveItems.value = liveRes.items ?? []
+      logItems.value = logRes.items ?? []
+      rememberLiveTitles(liveItems.value)
+      lastUpdated.value = new Date()
+    })
+  } finally {
+    if (seq === feedSeq) loading.value = false
   }
 }
 
 async function refreshAll(): Promise<void> {
-  await Promise.all([loadGroups(), loadMessages()])
+  await Promise.all([loadChats(), loadFeed()])
 }
 
-let liveTimer: ReturnType<typeof setTimeout> | null = null
-
-function scheduleLiveRefresh(ev: AdminLiveEvent): void {
-  if (ev.type !== 'invalidate') return
-  const eventChat = typeof ev.chat_id === 'number' ? ev.chat_id : 0
-  const selected = selectedChatId.value
-  const known = eventChat === 0 || groups.value.some((g) => g.chat_id === eventChat)
-  const forSelected = selected !== null && (eventChat === 0 || eventChat === selected)
-  if (!forSelected && known) return
-  if (liveTimer !== null) return
-  liveTimer = setTimeout(() => {
-    liveTimer = null
-    if (!known) {
-      void loadGroups().then(() => {
-        if (forSelected || selectedChatId.value === eventChat) void loadMessages()
+function onLiveEvent(ev: AdminLiveEvent): void {
+  if (ev.type === 'message' && ev.message) {
+    const selected = selectedChatId.value
+    const chatId = asChatId(ev.message.chat_id)
+    if (selected === null || selected === chatId) {
+      void withFeedAnchor(() => {
+        upsertLive(ev.message as LiveMessage)
+        lastUpdated.value = new Date()
       })
-      return
+    } else {
+      rememberChat(ev.message.chat_id, ev.message.chat_title)
     }
-    if (forSelected) void loadMessages()
-  }, 120)
+    return
+  }
+  if (ev.type === 'invalidate' && ev.kind === 'log') {
+    const chatId = asChatId(ev.chat_id)
+    if (selectedChatId.value !== null && chatId !== null && selectedChatId.value !== chatId) return
+    void loadFeed()
+  }
 }
 
-const live = useAdminLive(scheduleLiveRefresh)
+const live = useAdminLive(onLiveEvent)
 const liveConnected = live.connected
-// WS 断开时的慢兜底，避免完全空窗
-const poller = usePolling(loadMessages, 30_000, false)
+const poller = usePolling(loadFeed, 15_000, false)
 
 function parseChatIdQuery(): number | null {
   const raw = route.query.chat_id
   if (typeof raw !== 'string' || raw.trim() === '') return null
-  const n = Number(raw.trim())
-  return Number.isSafeInteger(n) ? n : null
+  return asChatId(raw.trim())
 }
 
 function syncQuery(chatId: number | null): void {
@@ -354,13 +526,17 @@ function syncQuery(chatId: number | null): void {
   })
 }
 
-function selectGroup(chatId: number): void {
-  if (selectedChatId.value === chatId) return
+function selectChat(chatId: number | null): void {
   selectedChatId.value = chatId
+  saveSelected(chatId)
+  stickToTop.value = true
   syncQuery(chatId)
-  logs.value = []
-  outbound.value = []
-  void loadMessages()
+  void loadFeed()
+}
+
+function onListScroll(): void {
+  if (!listEl.value) return
+  stickToTop.value = listEl.value.scrollTop < 24
 }
 
 watch(
@@ -368,191 +544,115 @@ watch(
   () => {
     if (route.path !== '/inbox') return
     const fromQuery = parseChatIdQuery()
-    if (fromQuery === null) return
-    if (selectedChatId.value === fromQuery) return
-    selectedChatId.value = fromQuery
-    logs.value = []
-    outbound.value = []
-    void loadMessages()
+    if (fromQuery !== null) {
+      if (selectedChatId.value === fromQuery) return
+      selectedChatId.value = fromQuery
+      saveSelected(fromQuery)
+      void loadFeed()
+      return
+    }
+    if (selectedChatId.value !== null) syncQuery(selectedChatId.value)
   },
 )
 
 onMounted(async () => {
-  const fromQuery = parseChatIdQuery()
-  if (fromQuery !== null) selectedChatId.value = fromQuery
-  await loadGroups()
-  await loadMessages()
+  selectedChatId.value = parseChatIdQuery() ?? readSavedChat()
+  saveSelected(selectedChatId.value)
+  if (selectedChatId.value !== null) syncQuery(selectedChatId.value)
+  await refreshAll()
   live.start()
   poller.start()
 })
 
 onBeforeUnmount(() => {
-  if (liveTimer !== null) {
-    clearTimeout(liveTimer)
-    liveTimer = null
-  }
+  live.stop()
+  poller.stop()
 })
 </script>
 
 <template>
-  <div class="page inbox-page">
-    <PageHeader title="会话" subtitle="看消息、开关影子供同一页完成">
+  <div class="page live-page">
+    <PageHeader title="实时消息" subtitle="入站消息和处理回复到达后立即出现，时间取 Telegram 发送时间">
       <template #actions>
         <el-tag size="small" :type="liveConnected ? 'success' : 'info'" effect="plain">
           {{ liveConnected ? '实时已连接' : '实时重连中' }}
         </el-tag>
         <span v-if="lastUpdated" class="muted mono">更新于 {{ formatTime(lastUpdated) }}</span>
-        <span class="muted">影子 {{ shadowOnCount }}/{{ policyCount }}</span>
-        <el-button
-          type="primary"
-          plain
-          :loading="bulkShadowSaving"
-          :disabled="policyCount === 0"
-          @click="bulkSetShadow(true)"
-        >
-          全部开影子
-        </el-button>
-        <el-button
-          plain
-          :loading="bulkShadowSaving"
-          :disabled="policyCount === 0"
-          @click="bulkSetShadow(false)"
-        >
-          全部关影子
-        </el-button>
-        <el-button :loading="groupsLoading || msgLoading" @click="refreshAll">刷新</el-button>
+        <el-button :loading="loading" @click="refreshAll">刷新</el-button>
       </template>
     </PageHeader>
 
-    <div class="inbox">
-      <aside class="inbox__groups page-card">
-        <el-input v-model="groupQ" placeholder="搜索群名 / chat_id" clearable class="groups-search" />
-        <div v-loading="groupsLoading" class="groups-list">
-          <button
-            v-for="g in filteredGroups"
-            :key="g.chat_id"
-            type="button"
-            class="group-item"
-            :class="{ 'is-active': g.chat_id === selectedChatId }"
-            @click="selectGroup(g.chat_id)"
-          >
-            <div class="group-item__title">{{ g.title || '（未命名）' }}</div>
-            <div class="group-item__meta mono">
-              {{ g.chat_id }}
-              <span v-if="g.account_id" class="muted"> · {{ g.account_id }}</span>
-            </div>
-            <div class="group-item__flags">
-              <el-tag v-if="g.fromLogs" size="small" type="warning">无策略</el-tag>
-              <el-tag v-else-if="g.enabled === false" size="small" type="info">停用</el-tag>
-              <el-tag v-if="g.human_takeover" size="small" type="warning">人工</el-tag>
-              <el-tag v-if="g.test_recognize" size="small" type="primary">影子</el-tag>
-            </div>
-          </button>
-          <div v-if="!groupsLoading && filteredGroups.length === 0" class="empty muted">没有匹配的群</div>
-        </div>
+    <div class="live">
+      <aside ref="chatsEl" class="live__chats page-card">
+        <button
+          type="button"
+          class="chat-item"
+          :class="{ 'is-active': selectedChatId === null }"
+          @click="selectChat(null)"
+        >
+          <div class="chat-item__title">全部消息</div>
+          <div class="chat-item__meta muted">所有群</div>
+        </button>
+        <button
+          v-for="chat in chats"
+          :key="chat.chat_id"
+          type="button"
+          class="chat-item"
+          :class="{ 'is-active': Number(chat.chat_id) === selectedChatId }"
+          @click="selectChat(chat.chat_id)"
+        >
+          <div class="chat-item__title">{{ chat.title }}</div>
+          <div class="chat-item__meta mono">{{ chat.chat_id }}</div>
+        </button>
       </aside>
 
-      <section class="inbox__thread page-card">
-        <div class="thread-head">
-          <div v-if="selectedGroup || selectedChatId !== null" class="thread-head__title">
-            <strong>{{ selectedGroup?.title || '未知群' }}</strong>
-            <span class="mono muted">{{ selectedChatId }}</span>
-          </div>
-          <div v-else class="muted">请选择左侧群</div>
-          <el-radio-group v-model="tab" size="small">
-            <el-radio-button value="in">收</el-radio-button>
-            <el-radio-button value="out">发</el-radio-button>
-          </el-radio-group>
-        </div>
-
-        <div v-if="selectedChatId !== null" class="thread-policy">
-          <template v-if="selectedPolicy">
-            <label class="policy-switch">
-              <span>启用</span>
-              <el-switch
-                :model-value="selectedPolicy.enabled"
-                :loading="policySaving"
-                size="small"
-                @update:model-value="(v: string | number | boolean) => patchSelectedPolicy('enabled', Boolean(v))"
-              />
-            </label>
-            <label class="policy-switch">
-              <span>影子模式</span>
-              <el-switch
-                :model-value="selectedPolicy.test_recognize"
-                :loading="policySaving"
-                size="small"
-                @update:model-value="(v: string | number | boolean) => patchSelectedPolicy('test_recognize', Boolean(v))"
-              />
-            </label>
-            <label class="policy-switch">
-              <span>人工接管</span>
-              <el-switch
-                :model-value="selectedPolicy.human_takeover"
-                :loading="policySaving"
-                size="small"
-                @update:model-value="(v: string | number | boolean) => patchSelectedPolicy('human_takeover', Boolean(v))"
-              />
-            </label>
-          </template>
-          <template v-else>
-            <span class="muted">该群还没有策略</span>
-            <el-button size="small" type="primary" :loading="policyCreating" @click="createSelectedPolicy">
-              创建策略
-            </el-button>
-          </template>
-        </div>
-
-        <div v-loading="msgLoading" class="thread-body">
-          <div v-if="selectedChatId === null" class="empty muted">选择群后查看收发记录</div>
-          <div v-else-if="timeline.length === 0 && !msgLoading" class="empty muted">
-            {{ tab === 'in' ? '该群暂无收到的消息' : '该群暂无下行任务' }}
-          </div>
-          <div
-            v-for="item in timeline"
-            :key="item.key"
-            class="msg"
-            :class="item.direction === 'in' ? 'msg--in' : 'msg--out'"
-          >
-            <div class="msg__row">
-              <el-tag size="small" :type="item.direction === 'in' ? 'success' : 'primary'" effect="plain">
-                {{ item.direction === 'in' ? '收' : '发' }}
-              </el-tag>
-              <span class="mono muted">{{ formatTime(item.at) }}</span>
-              <StatusTag
-                v-if="item.direction === 'in'"
-                :value="item.status"
-                kind="log"
-              />
-              <StatusTag
-                v-else
-                :value="item.status"
-                kind="outbound"
-              />
-              <span v-if="item.meta" class="muted mono">{{ item.meta }}</span>
+      <section class="live__feed page-card">
+        <div ref="listEl" v-loading="loading" class="feed-body" @scroll="onListScroll">
+          <div v-if="feed.length === 0 && !loading" class="empty muted">还没有收到消息</div>
+          <article v-for="item in feed" :key="item.key" class="msg" :class="{ 'msg--bot': item.from_bot, 'msg--reply': item.sender_kind === 'reply' }">
+            <div class="msg__time">
+              <strong class="mono">{{ formatLogTime(item.msg_ts_ms, item.received_at_ms ? new Date(item.received_at_ms).toISOString() : '') }}</strong>
+              <span class="muted">发送时间</span>
             </div>
-            <div v-if="item.replyToMsgId || item.replyToText" class="msg__quote">
-              <div class="msg__quote-label muted">引用 #{{ item.replyToMsgId || '—' }}</div>
-              <div class="msg__quote-text">{{ item.replyToText || '（无原文）' }}</div>
+            <div class="msg__meta">
+              <span>{{ item.title }}</span>
+              <span class="mono muted">{{ item.chat_id }}</span>
+              <span v-if="item.sender_kind !== 'reply'" class="muted">msg {{ item.msg_id }}</span>
+              <span class="muted">发送者 {{ item.sender }}</span>
+              <span class="msg__type" :class="{ 'msg__type--bot': item.from_bot, 'msg__type--reply': item.sender_kind === 'reply' }">{{ senderTypeLabel(item) }}</span>
+              <span v-if="item.received_at_ms" class="muted mono">收到 {{ formatTime(item.received_at_ms) }}</span>
             </div>
-            <div v-if="item.mediaKeys.length" class="msg__media">
+            <div v-if="item.reply_to_msg_id || item.reply_to_text" class="msg__quote">
+              引用 #{{ item.reply_to_msg_id || '—' }} {{ item.reply_to_text || '' }}
+            </div>
+            <div v-if="item.media_keys.length" class="msg__media">
               <a
-                v-for="key in item.mediaKeys"
+                v-for="key in item.media_keys"
                 :key="key"
-                class="msg__media-link"
                 :href="mediaUrl(key)"
                 target="_blank"
                 rel="noopener"
               >
-                <img class="msg__media-img" :src="mediaUrl(key)" :alt="key" loading="lazy" />
+                <img :src="mediaUrl(key)" :alt="key" loading="lazy" />
               </a>
             </div>
-            <div v-if="item.text" class="msg__text">{{ item.text }}</div>
-            <div v-else-if="!item.mediaKeys.length" class="msg__text muted">（空）</div>
-            <div v-if="item.reason" class="msg__reason muted">
-              {{ item.direction === 'in' ? 'reason' : 'last_error' }}：{{ truncate(item.reason, 120) }}
+            <div v-if="messageBody(item)" class="msg__text">{{ messageBody(item) }}</div>
+            <div v-if="judgeText(item)" class="msg__judge">判定 {{ judgeText(item) }}</div>
+            <div v-if="item.keyboard_buttons.length" class="msg__keyboard">
+              <span class="muted">按钮</span>
+              <button
+                v-for="(button, index) in item.keyboard_buttons"
+                :key="`${item.key}:${index}`"
+                type="button"
+                class="msg__key"
+                :disabled="!item.account_id || !canClickButton(button.type) || clickingKey === `${item.key}:${button.text}`"
+                @click="clickButton(item, button.text)"
+              >
+                {{ button.text }}
+                <span class="msg__key-type">{{ buttonTypeLabel(button.type) }}</span>
+              </button>
             </div>
-          </div>
+          </article>
         </div>
       </section>
     </div>
@@ -560,14 +660,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.inbox-page {
+.live-page {
   height: calc(100vh - 52px);
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-.inbox {
+.live {
   flex: 1;
   min-height: 0;
   display: grid;
@@ -575,106 +675,54 @@ onBeforeUnmount(() => {
   gap: 14px;
 }
 
-.inbox__groups,
-.inbox__thread {
+.live__chats,
+.live__feed {
   min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 12px;
 }
 
-.groups-search {
-  margin-bottom: 10px;
-}
-
-.groups-list {
-  flex: 1;
-  min-height: 0;
+.live__chats {
   overflow: auto;
 }
 
-.group-item {
+.chat-item {
   display: block;
   width: 100%;
   text-align: left;
   border: 1px solid transparent;
   background: transparent;
   border-radius: 6px;
-  padding: 10px 10px 8px;
+  padding: 10px;
   cursor: pointer;
   margin-bottom: 4px;
 }
 
-.group-item:hover {
+.chat-item:hover {
   background: #f5f7fa;
 }
 
-.group-item.is-active {
+.chat-item.is-active {
   background: #ecf5ff;
   border-color: #d9ecff;
 }
 
-.group-item__title {
+.chat-item__title {
   font-size: 13px;
   font-weight: 600;
   color: #303133;
-  word-break: break-all;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.group-item__meta {
+.chat-item__meta {
   margin-top: 2px;
   font-size: 12px;
-  color: #606266;
 }
 
-.group-item__flags {
-  margin-top: 6px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.thread-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 10px;
-}
-
-.thread-policy {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 18px;
-  padding: 8px 0 10px;
-  border-bottom: 1px solid #ebeef5;
-  margin-bottom: 10px;
-}
-
-.policy-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: #606266;
-  cursor: pointer;
-  user-select: none;
-}
-
-.thread-head__title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.thread-head__title strong {
-  font-size: 15px;
-  word-break: break-all;
-}
-
-.thread-body {
+.feed-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -685,33 +733,112 @@ onBeforeUnmount(() => {
 
 .msg {
   border: 1px solid #ebeef5;
+  border-left: 3px solid var(--el-color-success);
   border-radius: 8px;
   padding: 10px 12px;
   background: #fff;
 }
 
-.msg--in {
-  border-left: 3px solid var(--el-color-success);
+.msg--bot {
+  border-left-color: #e6a23c;
+  background: #fdf6ec;
 }
 
-.msg--out {
-  border-left: 3px solid var(--el-color-primary);
-  background: #fafcff;
+.msg--reply {
+  border-left-color: #409eff;
+  background: #ecf5ff;
 }
 
-.msg__row {
+.msg__time {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.msg__time strong {
+  font-size: 15px;
+  color: #303133;
+}
+
+.msg__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.msg__type {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f0f2f5;
+  color: #606266;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.msg__type--bot {
+  background: #e6a23c;
+  color: #fff;
+}
+
+.msg__type--reply {
+  background: #409eff;
+  color: #fff;
 }
 
 .msg__text {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.msg__judge {
+  margin-top: 6px;
+  color: #606266;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.msg__keyboard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.msg__key {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 6px;
+  background: #f5f7fa;
+  font-size: 12px;
+  color: #303133;
+  cursor: pointer;
+}
+
+.msg__key:hover:not(:disabled) {
+  border-color: #409eff;
+  color: #409eff;
+}
+
+.msg__key:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.msg__key-type {
+  margin-left: 6px;
+  color: #909399;
+  font-size: 11px;
 }
 
 .msg__quote {
@@ -719,19 +846,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border-left: 3px solid #c0c4cc;
   background: #f5f7fa;
-  border-radius: 0 6px 6px 0;
-}
-
-.msg__quote-label {
-  font-size: 11px;
-  margin-bottom: 2px;
-}
-
-.msg__quote-text {
   font-size: 12px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
   color: #606266;
 }
 
@@ -742,25 +857,12 @@ onBeforeUnmount(() => {
   margin-bottom: 8px;
 }
 
-.msg__media-link {
-  display: block;
-  line-height: 0;
-}
-
-.msg__media-img {
+.msg__media img {
   max-width: 220px;
   max-height: 220px;
   border-radius: 6px;
   border: 1px solid #ebeef5;
   object-fit: contain;
-  background: #fafafa;
-}
-
-.msg__reason,
-.msg__extra {
-  margin-top: 6px;
-  font-size: 12px;
-  word-break: break-word;
 }
 
 .empty {

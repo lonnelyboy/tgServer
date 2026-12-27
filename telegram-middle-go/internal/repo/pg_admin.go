@@ -13,7 +13,7 @@ import (
 	"telegram-cs-go/internal/domain"
 )
 
-// PgRepository 的管理后台扩展方法（M5，docs/05 §5.4）。SQL 对应 sql/001_schema.sql … 006_admin.sql。
+// PgRepository 的管理后台扩展方法（M5，docs/05 §5.4）。SQL 对应 sql/001_schema.sql … 007_log_msg_ts.sql。
 // 注意：本机无 PostgreSQL，仅做编译/vet 验证；集成测试见 pg_integration_test.go（TEST_DATABASE_URL）。
 
 const adminDefaultTenant = "default"
@@ -354,6 +354,7 @@ func rowToLog(m rowMap) domain.LogRow {
 		LatencyMs:     m.i("latency_ms"),
 		Status:        domain.LogStatus(m.str("status")),
 		Reason:        m.str("reason"),
+		MsgTsMs:       m.i64("msg_ts_ms"),
 		CreatedAt:     derefTime(m.timePtr("created_at")),
 	}
 }
@@ -411,7 +412,7 @@ func (r *PgRepository) ListLogs(ctx context.Context, filter domain.LogFilter) ([
 	rows, err := r.maps(ctx,
 		`SELECT id, task_id, chat_id, account_id, user_id, batch_id, anchor_msg_id, from_bot, tier_used, user_text,
 		        image_meta, command_sent, bot_reply_text, final_reply, model_used, prompt_version, ai_raw_json,
-		        latency_ms, status, reason, created_at
+		        latency_ms, status, reason, msg_ts_ms, created_at
 		 FROM tg_message_logs WHERE `+whereSQL+
 			fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args)),
 		args...)

@@ -84,6 +84,7 @@ type LogRow struct {
 	LatencyMs     int
 	Status        LogStatus
 	Reason        string
+	MsgTsMs       int64
 	CreatedAt     time.Time
 }
 

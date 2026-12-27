@@ -24,21 +24,15 @@ export const routes: RouteRecordRaw[] = [
       },
       {
         path: 'groups',
-        name: 'groups',
-        component: () => import('@/views/Groups.vue'),
-        meta: { title: '群管理' },
+        redirect: '/dashboard',
       },
       {
         path: 'logs',
-        name: 'logs',
-        component: () => import('@/views/Logs.vue'),
-        meta: { title: '消息日志' },
+        redirect: '/dashboard',
       },
       {
         path: 'outbound',
-        name: 'outbound',
-        component: () => import('@/views/Outbound.vue'),
-        meta: { title: '下行队列' },
+        redirect: '/dashboard',
       },
       {
         path: 'features',
@@ -56,7 +50,13 @@ export const routes: RouteRecordRaw[] = [
         path: 'inbox',
         name: 'inbox',
         component: () => import('@/views/Inbox.vue'),
-        meta: { title: '会话' },
+        meta: { title: '实时消息' },
+      },
+      {
+        path: 'logic',
+        name: 'logic',
+        component: () => import('@/views/Logic.vue'),
+        meta: { title: '判定逻辑' },
       },
       {
         path: 'settings',

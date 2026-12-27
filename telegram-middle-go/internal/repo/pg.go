@@ -1128,10 +1128,10 @@ func (r *PgRepository) InsertLog(ctx context.Context, l domain.MessageLogInput) 
 	}
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO tg_message_logs (task_id, chat_id, account_id, user_id, batch_id, anchor_msg_id, from_bot, tier_used, user_text,
-		   image_meta, command_sent, bot_reply_text, final_reply, model_used, prompt_version, ai_raw_json, latency_ms, status, reason)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+		   image_meta, command_sent, bot_reply_text, final_reply, model_used, prompt_version, ai_raw_json, latency_ms, status, reason, msg_ts_ms)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
 		l.TaskID, l.ChatID, l.AccountID, l.UserID, l.BatchID, l.AnchorMsgID, l.FromBot, l.TierUsed, l.UserText,
-		mustJSON(imageMeta), l.CommandSent, l.BotReplyText, l.FinalReply, l.ModelUsed, l.PromptVersion, l.AiRawJSON, l.LatencyMs, string(l.Status), l.Reason)
+		mustJSON(imageMeta), l.CommandSent, l.BotReplyText, l.FinalReply, l.ModelUsed, l.PromptVersion, l.AiRawJSON, l.LatencyMs, string(l.Status), l.Reason, l.MsgTsMs)
 	if err != nil {
 		return err
 	}

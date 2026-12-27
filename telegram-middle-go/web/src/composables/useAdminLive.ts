@@ -5,6 +5,27 @@ export interface AdminLiveEvent {
   type: string
   kind?: string
   chat_id?: number
+  message?: {
+    chat_id: number
+    chat_title?: string
+    msg_id: number
+    user_id: number
+    account_id: string
+    sender_name: string
+    sender_username: string
+    sender_kind?: string
+    from_bot?: boolean
+    msg_type: string
+    text: string
+    reply_to_msg_id: number
+    reply_to_text: string
+    media_keys: string[]
+    keyboard?: string[]
+    keyboard_buttons?: Array<{ text: string; type?: string }>
+    related_msg_ids?: number[]
+    msg_ts_ms: number
+    received_at_ms: number
+  }
 }
 
 export interface AdminLiveHandle {

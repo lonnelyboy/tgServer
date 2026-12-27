@@ -9,6 +9,9 @@ import (
 func (s *Server) registerFeatureRoutes() {
 	s.mux.HandleFunc("GET /v1/admin/features", s.handleAdminGetFeatures)
 	s.mux.HandleFunc("PUT /v1/admin/features", s.handleAdminPutFeatures)
+	s.registerDebounceRoutes()
+	s.registerBotReplyTimeoutRoutes()
+	s.registerOpsRolesRoutes()
 }
 
 func (s *Server) handleAdminGetFeatures(w http.ResponseWriter, r *http.Request) {

@@ -21,6 +21,7 @@ type SchedulerService struct {
 	repo      repo.Repository
 	settings  *SettingsService
 	pack      *scenario.ScenarioPack
+	liveFeed  *LiveFeed
 	nowFn     func() time.Time
 	batchSize int
 }
@@ -39,6 +40,7 @@ func NewSchedulerService(opts SchedulerOptions) *SchedulerService {
 		repo:      opts.Repo,
 		settings:  opts.Settings,
 		pack:      opts.Pack,
+		liveFeed:  opts.LiveFeed,
 		nowFn:     nowFn,
 		batchSize: batchSize,
 	}
@@ -110,6 +112,7 @@ func (s *SchedulerService) Tick(ctx context.Context) (SchedulerTickResult, error
 				LatencyMs:   0,
 				Status:      domain.LogTimeout,
 				Reason:      "await_order_no_timeout",
+				MsgTsMs:     payloadInt64(task.Payload["msgTsMs"]),
 			}); err != nil {
 				return result, err
 			}
@@ -138,7 +141,7 @@ func (s *SchedulerService) Tick(ctx context.Context) (SchedulerTickResult, error
 					continue
 				}
 				text := templateText(*snapshot, s.pack, "bot_abnormal")
-				if _, err := s.repo.EnqueueOutbound(ctx, domain.NewOutbound(domain.OutboundDraft{
+				inserted, err := s.repo.EnqueueOutbound(ctx, domain.NewOutbound(domain.OutboundDraft{
 					TaskID:         task.TaskID,
 					IdempotencyKey: "reply:" + task.TaskID + ":bot_abnormal_timeout",
 					TenantID:       task.TenantID,
@@ -151,8 +154,12 @@ func (s *SchedulerService) Tick(ctx context.Context) (SchedulerTickResult, error
 						"text":         text,
 						"replyToMsgId": task.AnchorMsgID,
 					},
-				})); err != nil {
+				}))
+				if err != nil {
 					return result, err
+				}
+				if inserted {
+					PushLiveReply(s.liveFeed, task.ChatID, task.AccountID, text, task.AnchorMsgID, nowMs)
 				}
 				if err := s.repo.PatchTask(ctx, task.TaskID, domain.TaskPatch{
 					State:       domain.Ptr(to),
@@ -181,6 +188,7 @@ func (s *SchedulerService) Tick(ctx context.Context) (SchedulerTickResult, error
 					LatencyMs:   0,
 					Status:      domain.LogTimeout,
 					Reason:      "bot_reply_timeout_abnormal_reply",
+					MsgTsMs:     payloadInt64(task.Payload["msgTsMs"]),
 				}); err != nil {
 					return result, err
 				}
@@ -229,6 +237,7 @@ func (s *SchedulerService) Tick(ctx context.Context) (SchedulerTickResult, error
 				LatencyMs:   0,
 				Status:      domain.LogTimeout,
 				Reason:      "bot_reply_timeout",
+				MsgTsMs:     payloadInt64(task.Payload["msgTsMs"]),
 			}); err != nil {
 				return result, err
 			}

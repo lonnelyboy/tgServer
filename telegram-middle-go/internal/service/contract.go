@@ -165,6 +165,7 @@ type OutboundOptions struct {
 	Lease              time.Duration
 	BotReplyTimeoutSec int
 	AskTimeoutSec      int
+	Pack               *scenario.ScenarioPack
 }
 
 // ---------------- scheduler ----------------
@@ -174,6 +175,7 @@ type SchedulerOptions struct {
 	Repo      repo.Repository
 	Settings  *SettingsService
 	Pack      *scenario.ScenarioPack
+	LiveFeed  *LiveFeed
 	Now       func() time.Time
 	BatchSize int // 0 → 200
 }
@@ -270,6 +272,8 @@ type IntakeOptions struct {
 	BotReplyTimeoutSec int
 	CuReplyTimeoutSec  int
 	Cooldown           *bool
+	LiveFeed           *LiveFeed
+	Stats              *RuntimeStats
 }
 
 // terminalTaskStates 对应 TS TERMINAL（含 HUMAN）：巡检/裁决时不把已终结任务当作等待中任务。

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatInt,
+  formatLogTime,
   formatSeconds,
   formatTime,
   isIntString,
@@ -25,6 +26,18 @@ describe('formatTime', () => {
 
   it('支持自定义占位符', () => {
     expect(formatTime(undefined, 'n/a')).toBe('n/a')
+  })
+})
+
+describe('formatLogTime', () => {
+  it('优先使用消息发送时间', () => {
+    const d = new Date(2026, 0, 2, 3, 4, 5)
+    expect(formatLogTime(d.getTime(), '2026-01-05T12:00:00.000Z')).toBe('2026-01-02 03:04:05')
+  })
+
+  it('旧日志没有发送时间时回落入库时间', () => {
+    const d = new Date(2026, 0, 5, 12, 0, 0)
+    expect(formatLogTime(0, d.toISOString())).toBe(formatTime(d.toISOString()))
   })
 })
 

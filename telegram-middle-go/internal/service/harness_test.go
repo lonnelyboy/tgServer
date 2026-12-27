@@ -21,6 +21,7 @@ type harness struct {
 	intake    *IntakeService
 	outbound  *OutboundService
 	scheduler *SchedulerService
+	liveFeed  *LiveFeed
 	clock     *harnessClock
 	seq       int
 }
@@ -58,8 +59,9 @@ func makeHarness(opts ...harnessOpts) *harness {
 	if err != nil {
 		panic(fmt.Sprintf("makeHarness: 加载场景包失败: %v", err))
 	}
-	// 单测覆盖 A~F；生产包默认仅 trx
+	// 单测覆盖 A~F；生产包默认仅 trx。抖动默认关掉，专项用例再打开。
 	pack.Config.Features = core.FeaturesAllOn()
+	_ = pack.SetDebounceSec(0, false)
 	start := time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC)
 	if o.StartMs != 0 {
 		start = time.UnixMilli(o.StartMs).UTC()
@@ -74,18 +76,20 @@ func makeHarness(opts ...harnessOpts) *harness {
 	}
 	settings := NewSettingsService(r, &SettingsOptions{Now: clk.now})
 	defaultPolicy := harnessBasePolicy(0, "", o.Policy)
+	feed := NewLiveFeed(50)
 	intake, err := NewIntakeService(IntakeOptions{
 		Repo:          r,
 		Settings:      settings,
 		Pack:          pack,
 		Now:           clk.now,
 		DefaultPolicy: &defaultPolicy,
+		LiveFeed:      feed,
 	})
 	if err != nil {
 		panic(fmt.Sprintf("makeHarness: 创建 intake 失败: %v", err))
 	}
 	outbound := NewOutboundService(r, &OutboundOptions{Now: clk.now})
-	scheduler := NewSchedulerService(SchedulerOptions{Repo: r, Settings: settings, Pack: pack, Now: clk.now})
+	scheduler := NewSchedulerService(SchedulerOptions{Repo: r, Settings: settings, Pack: pack, LiveFeed: feed, Now: clk.now})
 	return &harness{
 		pack:      pack,
 		repo:      r,
@@ -93,6 +97,7 @@ func makeHarness(opts ...harnessOpts) *harness {
 		intake:    intake,
 		outbound:  outbound,
 		scheduler: scheduler,
+		liveFeed:  feed,
 		clock:     clk,
 	}
 }

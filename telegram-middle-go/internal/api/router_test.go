@@ -16,6 +16,7 @@ func testPack(t *testing.T) *scenario.ScenarioPack {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = p.SetDebounceSec(0, false)
 	return p
 }
 

@@ -84,21 +84,36 @@ function ratio(count: number): number {
   return Math.round((count / logs1hMax.value) * 100)
 }
 
+async function loadRuntime(): Promise<void> {
+  const res = await adminApi.getRuntime()
+  status.setRuntime({
+    receivedPerSec: res.received_per_sec,
+    processedPerSec: res.processed_per_sec,
+    received10s: res.received_10s,
+    processed10s: res.processed_10s,
+    online: res.accounts.online,
+    connected: res.accounts.connected,
+    total: res.accounts.total,
+    accounts: res.accounts.items ?? [],
+    killSwitch: res.kill_switch?.enabled === true,
+  })
+}
+
 async function refreshAll(): Promise<void> {
-  await Promise.all([loadOverview(), loadSideLists(), loadFeatures()])
+  await Promise.all([loadOverview(), loadSideLists(), loadFeatures(), loadRuntime()])
 }
 
 const poller = usePolling(loadOverview, 10_000, false)
+const runtimePoller = usePolling(loadRuntime, 1000, false)
 
 onMounted(() => {
   void refreshAll()
   poller.start()
+  runtimePoller.start()
 })
 
-function goLogsByChat(chatId: number, anchorMsgId?: number): void {
-  const query: Record<string, string> = { chat_id: String(chatId) }
-  if (anchorMsgId) query.anchor_msg_id = String(anchorMsgId)
-  void router.push({ path: '/logs', query })
+function goInboxByChat(chatId: number): void {
+  void router.push({ path: '/inbox', query: { chat_id: String(chatId) } })
 }
 
 function goSystem(): void {
@@ -128,17 +143,16 @@ function goSystem(): void {
       <div class="trx-panel__head">
         <div>
           <strong>TRX 运维链路</strong>
-          <p class="muted">群启用 → 图片/文字出 E → L1 OCR → 发 /trx → 查询机器人回包 → 裁决回复</p>
+          <p class="muted">群启用 → 图片/文字出 E → 发 /trx → 查询机器人回包 → 裁决回复。用户自己发 /trx 不会触发。</p>
         </div>
         <el-tag v-if="featuresError" type="info" effect="plain" size="small">功能状态未知</el-tag>
         <el-tag v-else-if="trxEnabled" type="success" effect="dark" size="small">TRX 已开启</el-tag>
         <el-tag v-else type="warning" effect="dark" size="small">TRX 已关闭</el-tag>
       </div>
       <div class="trx-panel__actions">
-        <el-button type="primary" @click="router.push('/groups')">群管理</el-button>
-        <el-button @click="router.push('/logs')">消息日志</el-button>
-        <el-button @click="router.push('/outbound')">下行队列</el-button>
-        <el-button @click="router.push('/features')">功能开关</el-button>
+        <el-button type="primary" @click="router.push('/features')">功能开关</el-button>
+        <el-button @click="router.push('/logic')">判定逻辑</el-button>
+        <el-button @click="router.push('/inbox')">实时消息</el-button>
         <el-button @click="router.push('/accounts')">账号</el-button>
       </div>
       <div v-if="enabledFeatures.length > 0" class="trx-panel__feats">
@@ -146,6 +160,31 @@ function goSystem(): void {
         <el-tag v-for="f in enabledFeatures" :key="f.id" size="small" effect="plain" class="feat-chip">
           {{ f.name }}
         </el-tag>
+      </div>
+    </div>
+
+    <div class="stat-grid runtime-grid">
+      <div class="stat-card">
+        <div class="label">Telegram 连接</div>
+        <div class="value">
+          {{ status.accountsConnected === null || status.accountsTotal === null ? '—' : `${formatInt(status.accountsConnected)}/${formatInt(status.accountsTotal)}` }}
+        </div>
+        <div class="hint">
+          在线 {{ status.accountsOnline === null ? '—' : formatInt(status.accountsOnline) }}
+          <span v-for="account in status.accountItems" :key="account.account_id">
+            · {{ account.account_id }} {{ account.connected ? '已连接' : account.online ? '在线' : '未连接' }}
+          </span>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="label">接收</div>
+        <div class="value">{{ status.receivedPerSec === null ? '—' : formatInt(status.receivedPerSec) }}</div>
+        <div class="hint">条/秒 · 近 10 秒 {{ status.received10s === null ? '—' : formatInt(status.received10s) }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">处理</div>
+        <div class="value">{{ status.processedPerSec === null ? '—' : formatInt(status.processedPerSec) }}</div>
+        <div class="hint">条/秒 · 近 10 秒 {{ status.processed10s === null ? '—' : formatInt(status.processed10s) }}</div>
       </div>
     </div>
 
@@ -208,7 +247,6 @@ function goSystem(): void {
       <div class="page-card">
         <div class="card-title">
           <span>最近失败的下行</span>
-          <el-button link type="primary" @click="router.push('/outbound')">全部 →</el-button>
         </div>
         <el-empty v-if="!sideLoading && failedOutbound.length === 0" description="没有失败的下行" :image-size="72" />
         <el-table v-else :data="failedOutbound" size="small" empty-text="—">
@@ -219,7 +257,7 @@ function goSystem(): void {
           </el-table-column>
           <el-table-column prop="chat_id" label="群" width="130">
             <template #default="{ row }">
-              <el-button link type="primary" class="mono" @click="goLogsByChat(row.chat_id)">{{ row.chat_id }}</el-button>
+              <el-button link type="primary" class="mono" @click="goInboxByChat(row.chat_id)">{{ row.chat_id }}</el-button>
             </template>
           </el-table-column>
           <el-table-column label="错误" min-width="200">
@@ -253,7 +291,7 @@ function goSystem(): void {
         </el-table-column>
         <el-table-column label="群" min-width="200">
           <template #default="{ row }">
-            <el-button link type="primary" @click="goLogsByChat(row.chat_id, row.anchor_msg_id)">
+            <el-button link type="primary" @click="goInboxByChat(row.chat_id)">
               {{ row.chat_title || row.chat_id }}
             </el-button>
             <span class="muted mono"> {{ row.chat_id }}</span>
@@ -275,6 +313,10 @@ function goSystem(): void {
 
 <style scoped>
 .kill-alert {
+  margin-bottom: 14px;
+}
+
+.runtime-grid {
   margin-bottom: 14px;
 }
 

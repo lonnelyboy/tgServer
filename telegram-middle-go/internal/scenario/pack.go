@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,12 +23,25 @@ import (
 
 // ScenarioPackConfig 场景包解析后的配置（与 TS ScenarioPackConfig 对齐）。
 type ScenarioPackConfig struct {
-	Features    core.FeatureFlags
-	OrderNo     core.OrderNoConfig
-	Eid         core.EidConfig
-	ReplyParser core.ReplyParserConfig
-	Quick       core.QuickConfig
+	Features            core.FeatureFlags
+	DebounceSec         int
+	BotReplyTimeoutSec  int
+	QueryBots           []string
+	SupportAccounts     []string
+	SupportNickPrefixes []string
+	OrderNo             core.OrderNoConfig
+	Eid                 core.EidConfig
+	ReplyParser         core.ReplyParserConfig
+	Quick               core.QuickConfig
 }
+
+const (
+	defaultDebounceSec        = 4
+	maxDebounceSec            = 60
+	defaultBotReplyTimeoutSec = 90
+	minBotReplyTimeoutSec     = 1
+	maxBotReplyTimeoutSec     = 600
+)
 
 // FeatureEnabled 查询场景功能开关（未知 id = false）。
 func (p *ScenarioPack) FeatureEnabled(id string) bool {
@@ -47,6 +61,244 @@ func (p *ScenarioPack) Features() core.FeatureFlags {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.Config.Features
+}
+
+func clampDebounceSec(sec int) int {
+	if sec < 0 {
+		return 0
+	}
+	if sec > maxDebounceSec {
+		return maxDebounceSec
+	}
+	return sec
+}
+
+// DebounceSec 返回消息抖动秒数；未配置时默认 4。
+func (p *ScenarioPack) DebounceSec() int {
+	if p == nil {
+		return defaultDebounceSec
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.Config.DebounceSec
+}
+
+// SetDebounceSec 运行时更新消息抖动秒数；persist=true 且 Dir 为磁盘目录时写回 config.json。
+func (p *ScenarioPack) SetDebounceSec(sec int, persist bool) error {
+	if p == nil {
+		return fmt.Errorf("场景包为空")
+	}
+	p.mu.Lock()
+	p.Config.DebounceSec = clampDebounceSec(sec)
+	dir := p.Dir
+	p.mu.Unlock()
+	if !persist {
+		return nil
+	}
+	return persistDebounceJSON(dir, p.DebounceSec())
+}
+
+func clampBotReplyTimeoutSec(sec int) int {
+	if sec < minBotReplyTimeoutSec {
+		return minBotReplyTimeoutSec
+	}
+	if sec > maxBotReplyTimeoutSec {
+		return maxBotReplyTimeoutSec
+	}
+	return sec
+}
+
+// BotReplyTimeoutSec 返回等待查询机器人回包的秒数；未配置时默认 90。
+func (p *ScenarioPack) BotReplyTimeoutSec() int {
+	if p == nil {
+		return defaultBotReplyTimeoutSec
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.Config.BotReplyTimeoutSec <= 0 {
+		return defaultBotReplyTimeoutSec
+	}
+	return p.Config.BotReplyTimeoutSec
+}
+
+// SetBotReplyTimeoutSec 运行时更新等待秒数；persist=true 且 Dir 为磁盘目录时写回 config.json。
+func (p *ScenarioPack) SetBotReplyTimeoutSec(sec int, persist bool) error {
+	if p == nil {
+		return fmt.Errorf("场景包为空")
+	}
+	p.mu.Lock()
+	p.Config.BotReplyTimeoutSec = clampBotReplyTimeoutSec(sec)
+	dir := p.Dir
+	p.mu.Unlock()
+	if !persist {
+		return nil
+	}
+	return persistBotReplyTimeoutJSON(dir, p.BotReplyTimeoutSec())
+}
+
+func defaultSupportNickPrefixes() []string {
+	return []string{"支付运营TR-"}
+}
+
+func cleanNameList(in []string, stripAt bool) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]struct{}{}
+	for _, raw := range in {
+		item := strings.TrimSpace(raw)
+		if stripAt {
+			item = strings.TrimPrefix(item, "@")
+		}
+		if item == "" {
+			continue
+		}
+		key := strings.ToLower(item)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+	}
+	return out
+}
+
+func cloneStrings(in []string) []string {
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
+}
+
+func parseSupportNickPrefixes(raw *[]string) []string {
+	if raw == nil {
+		return defaultSupportNickPrefixes()
+	}
+	return cleanNameList(*raw, false)
+}
+
+// QueryBots 返回全局查询机器人用户名。
+func (p *ScenarioPack) QueryBots() []string {
+	if p == nil {
+		return []string{}
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return cloneStrings(p.Config.QueryBots)
+}
+
+// SupportAccounts 返回全局运营客服用户名。
+func (p *ScenarioPack) SupportAccounts() []string {
+	if p == nil {
+		return []string{}
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return cloneStrings(p.Config.SupportAccounts)
+}
+
+// SupportNickPrefixes 返回全局运营客服昵称前缀。
+func (p *ScenarioPack) SupportNickPrefixes() []string {
+	if p == nil {
+		return defaultSupportNickPrefixes()
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return cloneStrings(p.Config.SupportNickPrefixes)
+}
+
+// SetOpsRoles 运行时更新查询机器人与运营客服名单。
+func (p *ScenarioPack) SetOpsRoles(queryBots, supportAccounts, prefixes []string, persist bool) error {
+	if p == nil {
+		return fmt.Errorf("场景包为空")
+	}
+	p.mu.Lock()
+	p.Config.QueryBots = cleanNameList(queryBots, true)
+	p.Config.SupportAccounts = cleanNameList(supportAccounts, true)
+	p.Config.SupportNickPrefixes = cleanNameList(prefixes, false)
+	dir := p.Dir
+	query := cloneStrings(p.Config.QueryBots)
+	support := cloneStrings(p.Config.SupportAccounts)
+	nicks := cloneStrings(p.Config.SupportNickPrefixes)
+	p.mu.Unlock()
+	if !persist {
+		return nil
+	}
+	return persistOpsRolesJSON(dir, query, support, nicks)
+}
+
+func persistDebounceJSON(dir string, sec int) error {
+	cfgPath := filepath.Join(dir, "config.json")
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("读取 %s: %w", cfgPath, err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return fmt.Errorf("解析 %s: %w", cfgPath, err)
+	}
+	root["debounce_sec"] = sec
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	if err := os.WriteFile(cfgPath, out, 0o644); err != nil {
+		return fmt.Errorf("写入 %s: %w", cfgPath, err)
+	}
+	return nil
+}
+
+func persistBotReplyTimeoutJSON(dir string, sec int) error {
+	cfgPath := filepath.Join(dir, "config.json")
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("读取 %s: %w", cfgPath, err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return fmt.Errorf("解析 %s: %w", cfgPath, err)
+	}
+	root["bot_reply_timeout_sec"] = sec
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	if err := os.WriteFile(cfgPath, out, 0o644); err != nil {
+		return fmt.Errorf("写入 %s: %w", cfgPath, err)
+	}
+	return nil
+}
+
+func persistOpsRolesJSON(dir string, queryBots, supportAccounts, prefixes []string) error {
+	cfgPath := filepath.Join(dir, "config.json")
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("读取 %s: %w", cfgPath, err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return fmt.Errorf("解析 %s: %w", cfgPath, err)
+	}
+	root["query_bots"] = queryBots
+	root["support_accounts"] = supportAccounts
+	root["support_nick_prefixes"] = prefixes
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	if err := os.WriteFile(cfgPath, out, 0o644); err != nil {
+		return fmt.Errorf("写入 %s: %w", cfgPath, err)
+	}
+	return nil
 }
 
 // SetFeatures 运行时更新功能开关；persist=true 且 Dir 为磁盘目录时写回 config.json。
@@ -76,6 +328,8 @@ type ScenarioPack struct {
 	// DecisionTable 裁决真值表（M1 接入后非 nil）。
 	DecisionTable *core.DecisionTable
 	Prompt        string
+	TextPrompt    string
+	SerialPrompt  string
 	Templates     map[string]string
 }
 
@@ -137,6 +391,8 @@ type rawPackYAML struct {
 		Config        string `yaml:"config"`
 		DecisionTable string `yaml:"decision_table"`
 		Prompt        string `yaml:"prompt"`
+		TextPrompt    string `yaml:"text_prompt"`
+		SerialPrompt  string `yaml:"serial_prompt"`
 		Templates     string `yaml:"templates"`
 	} `yaml:"entry"`
 }
@@ -179,11 +435,17 @@ type rawFeaturesCfg struct {
 	Rate          *bool `json:"rate"`
 	Fee           *bool `json:"fee"`
 	Channel       *bool `json:"channel"`
+	ProcessSelf   *bool `json:"process_self"`
 }
 
 type rawConfig struct {
-	Features *rawFeaturesCfg `json:"features"`
-	OrderNo  struct {
+	Features            *rawFeaturesCfg `json:"features"`
+	DebounceSec         *int            `json:"debounce_sec"`
+	BotReplyTimeoutSec  *int            `json:"bot_reply_timeout_sec"`
+	QueryBots           []string        `json:"query_bots"`
+	SupportAccounts     []string        `json:"support_accounts"`
+	SupportNickPrefixes *[]string       `json:"support_nick_prefixes"`
+	OrderNo             struct {
 		WhitelistPrefixes []string `json:"whitelist_prefixes"`
 		NumericRegex      string   `json:"numeric_regex"`
 		MinLen            int      `json:"min_len"`
@@ -215,7 +477,22 @@ func parseFeatures(raw *rawFeaturesCfg) core.FeatureFlags {
 		Rate:          flag(raw.Rate),
 		Fee:           flag(raw.Fee),
 		Channel:       flag(raw.Channel),
+		ProcessSelf:   flag(raw.ProcessSelf),
 	}
+}
+
+func parseDebounceSec(raw *int) int {
+	if raw == nil {
+		return defaultDebounceSec
+	}
+	return clampDebounceSec(*raw)
+}
+
+func parseBotReplyTimeoutSec(raw *int) int {
+	if raw == nil || *raw <= 0 {
+		return defaultBotReplyTimeoutSec
+	}
+	return clampBotReplyTimeoutSec(*raw)
 }
 
 func readFile(fsys fs.FS, name string) ([]byte, error) {
@@ -259,6 +536,8 @@ func load(fsys fs.FS) (*ScenarioPack, error) {
 	cfgFile := firstNonEmpty(meta.Entry.Config, "config.json")
 	decisionFile := firstNonEmpty(meta.Entry.DecisionTable, "decision_table.yaml")
 	promptFile := firstNonEmpty(meta.Entry.Prompt, "prompt/router_v2.txt")
+	textPromptFile := firstNonEmpty(meta.Entry.TextPrompt, "prompt/text_intent.txt")
+	serialPromptFile := firstNonEmpty(meta.Entry.SerialPrompt, "prompt/serial_read.txt")
 	tplFile := firstNonEmpty(meta.Entry.Templates, "templates.yaml")
 
 	var cfg rawConfig
@@ -287,6 +566,18 @@ func load(fsys fs.FS) (*ScenarioPack, error) {
 		return nil, err
 	}
 	prompt := string(raw)
+
+	raw, err = readFile(fsys, textPromptFile)
+	if err != nil {
+		return nil, err
+	}
+	textPrompt := string(raw)
+
+	raw, err = readFile(fsys, serialPromptFile)
+	if err != nil {
+		return nil, err
+	}
+	serialPrompt := string(raw)
 
 	var decisionRaw any
 	raw, err = readFile(fsys, decisionFile)
@@ -351,7 +642,12 @@ func load(fsys fs.FS) (*ScenarioPack, error) {
 		Name:    meta.Name,
 		Version: meta.Version,
 		Config: ScenarioPackConfig{
-			Features: parseFeatures(cfg.Features),
+			Features:            parseFeatures(cfg.Features),
+			DebounceSec:         parseDebounceSec(cfg.DebounceSec),
+			BotReplyTimeoutSec:  parseBotReplyTimeoutSec(cfg.BotReplyTimeoutSec),
+			QueryBots:           cleanNameList(cfg.QueryBots, true),
+			SupportAccounts:     cleanNameList(cfg.SupportAccounts, true),
+			SupportNickPrefixes: parseSupportNickPrefixes(cfg.SupportNickPrefixes),
 			OrderNo: core.OrderNoConfig{
 				WhitelistPrefixes: nonNil(cfg.OrderNo.WhitelistPrefixes),
 				NumericRegex:      cfg.OrderNo.NumericRegex,
@@ -382,6 +678,8 @@ func load(fsys fs.FS) (*ScenarioPack, error) {
 			Quick: quick,
 		},
 		Prompt:        prompt,
+		TextPrompt:    textPrompt,
+		SerialPrompt:  serialPrompt,
 		Templates:     templates,
 		DecisionTable: decisionTable,
 	}, nil

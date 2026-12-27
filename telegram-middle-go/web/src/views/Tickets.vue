@@ -91,8 +91,8 @@ async function resolve(row: Ticket): Promise<void> {
 
 function viewLogs(row: Ticket): void {
   void router.push({
-    path: '/logs',
-    query: { chat_id: String(row.chat_id), anchor_msg_id: String(row.anchor_msg_id) },
+    path: '/inbox',
+    query: { chat_id: String(row.chat_id) },
   })
 }
 

@@ -67,7 +67,7 @@ func TestOpenAIChatRequestShape(t *testing.T) {
 	if c.body["model"] != "qwen2.5vl:7b" || c.body["temperature"] != float64(0) {
 		t.Fatalf("body=%v", c.body)
 	}
-	if rf, _ := c.body["response_format"].(map[string]any); rf["type"] != "json_object" {
+	if _, has := c.body["response_format"]; has {
 		t.Fatalf("response_format=%v", c.body["response_format"])
 	}
 	msgs := c.body["messages"].([]any)
@@ -125,10 +125,10 @@ func TestOllamaChatRequestShape(t *testing.T) {
 	if c.path != "/api/chat" {
 		t.Fatalf("path=%s", c.path)
 	}
-	if c.body["format"] != "json" || c.body["stream"] != false || c.body["model"] != "qwen2.5vl:7b" {
+	if _, has := c.body["format"]; has || c.body["stream"] != false || c.body["model"] != "qwen2.5vl:7b" {
 		t.Fatalf("body=%v", c.body)
 	}
-	if opts, _ := c.body["options"].(map[string]any); opts["temperature"] != float64(0) {
+	if opts, _ := c.body["options"].(map[string]any); opts["temperature"] != float64(0) || opts["num_ctx"] != float64(8192) {
 		t.Fatalf("options=%v", c.body["options"])
 	}
 	msgs := c.body["messages"].([]any)
@@ -215,7 +215,7 @@ func loadPack(t *testing.T) *scenario.ScenarioPack {
 func newGW(t *testing.T, p Provider, mutate func(*Options)) *Gateway {
 	t.Helper()
 	pack := loadPack(t)
-	o := Options{Provider: p, Prompt: pack.Prompt, OrderNoCfg: pack.Config.OrderNo}
+	o := Options{Provider: p, Prompt: pack.Prompt, TextPrompt: pack.TextPrompt, SerialPrompt: pack.SerialPrompt, OrderNoCfg: pack.Config.OrderNo}
 	if mutate != nil {
 		mutate(&o)
 	}
@@ -278,7 +278,6 @@ func TestGatewayStages(t *testing.T) {
 	}{
 		{"bad_json", "不是 JSON", StageBadJSON},
 		{"bad_schema", `{"intent":123}`, StageBadSchema},
-		{"bad_enum", extractionJSON(map[string]string{"intent": "pay_now"}), StageBadEnum},
 		{"guardrail", extractionJSON(map[string]string{"intent": "query_order", "order_no": "TX99999999"}), StageGuardrail},
 	}
 	for _, c := range cases {
@@ -303,6 +302,57 @@ func TestGatewayRetryThenOK(t *testing.T) {
 	res := g.Extract(context.Background(), ExtractInput{})
 	if !res.OK || res.Attempts != 2 {
 		t.Fatalf("res=%+v", res)
+	}
+}
+
+func TestGatewayPlainEid(t *testing.T) {
+	p := &fakeProvider{replies: []any{testEID}}
+	g := newGW(t, p, nil)
+	res := g.Extract(context.Background(), ExtractInput{UserText: "帮我查下", ImageBase64: []string{"aGVsbG8="}})
+	if !res.OK || res.Extraction.Intent != "query_trx" || res.Extraction.PaymentEID != testEID || res.Guardrail == nil || res.Guardrail.PaymentEid != testEID {
+		t.Fatalf("res=%+v", res)
+	}
+}
+
+func TestUnderstandText(t *testing.T) {
+	p := &fakeProvider{replies: []any{"trx"}}
+	g := newGW(t, p, nil)
+	g.opts.TextPrompt = "understand"
+	res := g.UnderstandText(context.Background(), "查下凭据")
+	if !res.OK || res.Intent != "TRX" || res.Attempts != 1 {
+		t.Fatalf("res=%+v", res)
+	}
+	serial := newGW(t, &fakeProvider{replies: []any{"serial"}}, nil)
+	serial.opts.TextPrompt = "understand"
+	got := serial.UnderstandText(context.Background(), "查流水")
+	if !got.OK || got.Intent != "SERIAL" {
+		t.Fatalf("serial=%+v", got)
+	}
+	if len(p.last.Messages) != 2 || p.last.Messages[0].Content != "understand" || p.last.Messages[1].Content != "查下凭据" || len(p.last.Images) != 0 {
+		t.Fatalf("req=%+v", p.last)
+	}
+}
+
+func TestReadSerialRejectsCredential(t *testing.T) {
+	serial := "099c124e-6f13-49c3-aa62-33baac39470b"
+	ok := newGW(t, &fakeProvider{replies: []any{serial}}, nil).ReadSerial(context.Background(), SerialReadInput{OcrText: "Codigo da transacao"})
+	if !ok.OK || ok.Serial != serial {
+		t.Fatalf("serial=%+v", ok)
+	}
+	bad := newGW(t, &fakeProvider{replies: []any{testEID}}, nil).ReadSerial(context.Background(), SerialReadInput{OcrText: "Codigo da transacao Pix"})
+	if !bad.OK || !bad.Skip || bad.Serial != "" {
+		t.Fatalf("credential=%+v", bad)
+	}
+}
+
+func TestGatewayPlainSkipAndHuman(t *testing.T) {
+	skip := newGW(t, &fakeProvider{replies: []any{"SKIP"}}, nil).Extract(context.Background(), ExtractInput{UserText: "帮我查下"})
+	if !skip.OK || skip.Extraction.Intent != "skip" {
+		t.Fatalf("skip=%+v", skip)
+	}
+	human := newGW(t, &fakeProvider{replies: []any{"HUMAN"}}, nil).Extract(context.Background(), ExtractInput{UserText: "帮我查下"})
+	if !human.OK || human.Extraction.Intent != "human" {
+		t.Fatalf("human=%+v", human)
 	}
 }
 

@@ -4,7 +4,7 @@ package sqlfs
 
 import "embed"
 
-// Files 包含 001_schema.sql … 006_admin.sql（与 TS 版共用同一套 SQL，原样复用）。
+// Files 包含 001_schema.sql … 007_log_msg_ts.sql。
 //
 //go:embed *.sql
 var Files embed.FS

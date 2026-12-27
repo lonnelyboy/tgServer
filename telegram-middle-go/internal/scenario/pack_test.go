@@ -23,11 +23,17 @@ func TestLoadDirPixPack(t *testing.T) {
 	if p.Prompt == "" {
 		t.Fatal("prompt should be loaded")
 	}
+	if p.TextPrompt == "" {
+		t.Fatal("text prompt should be loaded")
+	}
+	if p.SerialPrompt == "" {
+		t.Fatal("serial prompt should be loaded")
+	}
 	if p.Templates["ask_order_number"] != "请提供正确的订单号" {
 		t.Fatalf("template ask_order_number = %q", p.Templates["ask_order_number"])
 	}
 	f := p.Config.Features
-	if !f.Trx || f.Query || f.AskOrder || f.PayoutReceipt || f.Rate || f.Fee || f.Channel {
+	if !f.Trx || f.Query || f.AskOrder || f.PayoutReceipt || f.Rate || f.Fee || f.Channel || f.ProcessSelf {
 		t.Fatalf("features default should be trx-only: %+v", f)
 	}
 
@@ -91,7 +97,7 @@ func TestLoadEmbeddedPackMatchesDisk(t *testing.T) {
 	if !reflect.DeepEqual(emb.Config, disk.Config) {
 		t.Fatal("embedded config differs from disk pack")
 	}
-	if !reflect.DeepEqual(emb.Templates, disk.Templates) || emb.Prompt != disk.Prompt {
+	if !reflect.DeepEqual(emb.Templates, disk.Templates) || emb.Prompt != disk.Prompt || emb.TextPrompt != disk.TextPrompt || emb.SerialPrompt != disk.SerialPrompt {
 		t.Fatal("embedded templates/prompt differ from disk pack")
 	}
 	if !reflect.DeepEqual(emb.DecisionTable, disk.DecisionTable) || emb.DecisionTable == nil {

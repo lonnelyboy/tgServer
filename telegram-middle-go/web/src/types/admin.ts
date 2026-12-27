@@ -58,6 +58,33 @@ export interface OverviewResponse {
   server_time: string
 }
 
+export interface RuntimeAccount {
+  account_id: string
+  online: boolean
+  connected: boolean
+  transport: string | null
+  last_heartbeat_at: string | null
+}
+
+export interface RuntimeResponse {
+  received_per_sec: number
+  processed_per_sec: number
+  received_10s: number
+  processed_10s: number
+  received_total: number
+  processed_total: number
+  accounts: {
+    total: number
+    online: number
+    connected: number
+    offline: number
+    items: RuntimeAccount[]
+  }
+  kill_switch: { enabled: boolean }
+  features: FeaturesResponse
+  server_time: string
+}
+
 // ---------------- 系统：紧急开关 / 调度 tick ----------------
 
 export interface KillSwitchResponse {
@@ -185,6 +212,16 @@ export interface GroupCreateInput {
   title?: string
 }
 
+export interface WatchedGroup {
+  chat_id: number
+  title: string
+  account_id: string
+}
+
+export interface WatchedGroupListResponse {
+  items: WatchedGroup[]
+}
+
 export interface GroupBulkFlagsInput {
   enabled?: boolean
   test_recognize?: boolean
@@ -259,6 +296,7 @@ export interface LogRow {
   latency_ms: number
   status: LogStatus
   reason: string
+  msg_ts_ms: number
   created_at: string
 }
 
@@ -274,6 +312,43 @@ export interface LogListParams extends PageParams {
 }
 
 export interface LogListResponse extends PageResponse<LogRow> {}
+
+export interface LiveMessage {
+  chat_id: number
+  chat_title?: string
+  msg_id: number
+  user_id: number
+  account_id: string
+  sender_name: string
+  sender_username: string
+  sender_kind?: string
+  from_bot?: boolean
+  msg_type: string
+  text: string
+  reply_to_msg_id: number
+  reply_to_text: string
+  media_keys: string[]
+  keyboard?: string[]
+  keyboard_buttons?: Array<{ text: string; type?: string }>
+  related_msg_ids?: number[]
+  msg_ts_ms: number
+  received_at_ms: number
+}
+
+export interface LiveMessageListResponse {
+  items: LiveMessage[]
+}
+
+export interface LiveClickInput {
+  chat_id: number
+  msg_id: number
+  button: string
+}
+
+export interface LiveClickResponse {
+  ok: boolean
+  key: string
+}
 
 // ---------------- 下行队列（§5.3） ----------------
 
@@ -547,4 +622,18 @@ export interface FeaturesUpdateInput {
   rate?: boolean
   fee?: boolean
   channel?: boolean
+}
+
+export interface DebounceResponse {
+  seconds: number
+}
+
+export interface BotReplyTimeoutResponse {
+  seconds: number
+}
+
+export interface OpsRolesResponse {
+  query_bots: string[]
+  support_accounts: string[]
+  support_nick_prefixes: string[]
 }

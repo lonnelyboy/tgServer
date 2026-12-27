@@ -810,7 +810,7 @@ func TestAdminLogs(t *testing.T) {
 	_ = h.repo.InsertLog(ctx, domain.MessageLogInput{
 		TaskID: "t1", ChatID: 1001, AccountID: "acc1", UserID: 7, BatchID: "b1", AnchorMsgID: 11, TierUsed: "L0",
 		UserText: "hello", CommandSent: "/cu", BotReplyText: "br", FinalReply: "fr", ModelUsed: "m", PromptVersion: "3.0.0",
-		AiRawJSON: `{"a":1}`, LatencyMs: 12, Status: domain.LogReplied, Reason: "quick", ImageMeta: []any{},
+		AiRawJSON: `{"a":1}`, LatencyMs: 12, Status: domain.LogReplied, Reason: "quick", ImageMeta: []any{}, MsgTsMs: 1700000000000,
 	})
 	h.clock.t = h.clock.t.Add(time.Hour)
 	_ = h.repo.InsertLog(ctx, domain.MessageLogInput{TaskID: "t2", ChatID: 1002, AccountID: "acc2", AnchorMsgID: 22, TierUsed: "L2_VISION", Status: domain.LogHuman, Reason: "low_conf", ImageMeta: map[string]any{"w": 1}})
@@ -830,7 +830,8 @@ func TestAdminLogs(t *testing.T) {
 	if oldest["task_id"] != "t1" || oldest["user_id"] != float64(7) || oldest["batch_id"] != "b1" || oldest["anchor_msg_id"] != float64(11) ||
 		oldest["from_bot"] != false || oldest["tier_used"] != "L0" || oldest["user_text"] != "hello" || oldest["command_sent"] != "/cu" ||
 		oldest["bot_reply_text"] != "br" || oldest["final_reply"] != "fr" || oldest["model_used"] != "m" || oldest["prompt_version"] != "3.0.0" ||
-		oldest["ai_raw_json"] != `{"a":1}` || oldest["latency_ms"] != float64(12) || oldest["reason"] != "quick" || oldest["id"] != float64(1) {
+		oldest["ai_raw_json"] != `{"a":1}` || oldest["latency_ms"] != float64(12) || oldest["reason"] != "quick" || oldest["id"] != float64(1) ||
+		oldest["msg_ts_ms"] != float64(1700000000000) {
 		t.Fatalf("oldest log = %v", oldest)
 	}
 
@@ -1239,5 +1240,139 @@ func TestAdminLogsTimeRangeEdge(t *testing.T) {
 	// page 极大值不溢出
 	if r := h.call(t, http.MethodGet, "/v1/admin/logs?page=999999999999999999999", nil, auth); r.Code != 200 {
 		t.Fatalf("huge page = %d", r.Code)
+	}
+}
+
+func TestAdminLiveMessagesShowsInboundTimestamp(t *testing.T) {
+	h := newAPITestApp(t, apiTestOpts{adminToken: "adm"})
+	auth := map[string]string{"x-admin-token": "adm"}
+	ts := h.clock.now().UnixMilli()
+	rec := h.call(t, http.MethodPost, "/v1/events/message", h.eventBody(func(m map[string]any) {
+		m["text"] = "实时消息"
+		m["msgTsMs"] = ts
+		m["senderName"] = "张三"
+		m["chatTitle"] = "无锡老司机"
+		m["keyboard"] = []any{
+			map[string]any{"text": "关注频道", "type": "url"},
+			map[string]any{"text": "我已关注", "type": "callback"},
+		}
+	}), nil)
+	if rec.Code != 200 {
+		t.Fatalf("event status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	body := decodeBody(t, h.call(t, http.MethodGet, "/v1/admin/live-messages", nil, auth))
+	items, _ := body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("live items = %v", body)
+	}
+	row := items[0].(map[string]any)
+	if row["text"] != "实时消息" || row["sender_name"] != "张三" || row["chat_title"] != "无锡老司机" {
+		t.Fatalf("live row = %v", row)
+	}
+	if row["from_bot"] != false || row["sender_kind"] != "user" {
+		t.Fatalf("live sender = %v", row)
+	}
+	keyboard, _ := row["keyboard"].([]any)
+	if len(keyboard) != 2 || keyboard[0] != "关注频道" || keyboard[1] != "我已关注" {
+		t.Fatalf("keyboard = %v", row["keyboard"])
+	}
+	buttons, _ := row["keyboard_buttons"].([]any)
+	if len(buttons) != 2 {
+		t.Fatalf("keyboard_buttons = %v", row["keyboard_buttons"])
+	}
+	first, _ := buttons[0].(map[string]any)
+	second, _ := buttons[1].(map[string]any)
+	if first["type"] != "url" || second["type"] != "callback" {
+		t.Fatalf("keyboard_buttons = %v", buttons)
+	}
+	if int64(row["msg_ts_ms"].(float64)) != ts {
+		t.Fatalf("msg_ts_ms = %v want %d", row["msg_ts_ms"], ts)
+	}
+}
+
+func TestAdminLiveClickEnqueuesButton(t *testing.T) {
+	h := newAPITestApp(t, apiTestOpts{adminToken: "adm"})
+	auth := map[string]string{"x-admin-token": "adm"}
+	posted := h.call(t, http.MethodPost, "/v1/events/message", h.eventBody(func(m map[string]any) {
+		m["text"] = ""
+		m["keyboard"] = []any{"关注频道", "我已关注"}
+	}), nil)
+	if posted.Code != 200 {
+		t.Fatalf("event status = %d body=%s", posted.Code, posted.Body.String())
+	}
+	live := decodeBody(t, h.call(t, http.MethodGet, "/v1/admin/live-messages", nil, auth))
+	items, _ := live["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("live items = %v", live)
+	}
+	row := items[0].(map[string]any)
+	chatID := int64(row["chat_id"].(float64))
+	msgID := int64(row["msg_id"].(float64))
+	clicked := h.call(t, http.MethodPost, "/v1/admin/live-messages/click", map[string]any{
+		"chat_id": chatID,
+		"msg_id":  msgID,
+		"button":  "我已关注",
+	}, auth)
+	if clicked.Code != 200 {
+		t.Fatalf("click status = %d body=%s", clicked.Code, clicked.Body.String())
+	}
+	body := decodeBody(t, clicked)
+	key, _ := body["key"].(string)
+	if key == "" {
+		t.Fatalf("click body = %v", body)
+	}
+	out, err := h.repo.GetOutbound(t.Context(), key)
+	if err != nil || out == nil {
+		t.Fatalf("outbound = %v err=%v", out, err)
+	}
+	if out.ActionType != domain.OutboundClickSourceBtn || out.ReplyToMsgID != msgID || out.ChatID != chatID {
+		t.Fatalf("outbound = %+v", out)
+	}
+	if out.Payload["buttonText"] != "我已关注" {
+		t.Fatalf("payload = %v", out.Payload)
+	}
+	bad := h.call(t, http.MethodPost, "/v1/admin/live-messages/click", map[string]any{
+		"chat_id": chatID,
+		"msg_id":  msgID,
+		"button":  "不存在",
+	}, auth)
+	if bad.Code != 400 {
+		t.Fatalf("unknown button status = %d", bad.Code)
+	}
+}
+
+func TestAdminRuntimeShowsRatesAndConnection(t *testing.T) {
+	presence := &fakePresence{byID: map[string]AccountPresence{
+		"acc1": {Online: true, Connected: true, Transport: "ws"},
+	}}
+	h := newAPITestApp(t, apiTestOpts{adminToken: "adm", presence: presence})
+	auth := map[string]string{"x-admin-token": "adm"}
+	if rec := h.call(t, http.MethodPost, "/v1/admin/accounts", map[string]any{"account_id": "acc1"}, auth); rec.Code != http.StatusCreated {
+		t.Fatalf("create account = %d body=%s", rec.Code, rec.Body.String())
+	}
+	posted := h.call(t, http.MethodPost, "/v1/events/message", h.eventBody(func(m map[string]any) {
+		m["text"] = "实时吞吐"
+	}), nil)
+	if posted.Code != 200 {
+		t.Fatalf("event status = %d body=%s", posted.Code, posted.Body.String())
+	}
+	body := decodeBody(t, h.call(t, http.MethodGet, "/v1/admin/runtime", nil, auth))
+	if body["received_total"] != float64(1) || body["processed_total"] != float64(1) {
+		t.Fatalf("totals = %v", body)
+	}
+	if body["received_per_sec"] != float64(1) || body["processed_per_sec"] != float64(1) {
+		t.Fatalf("rates = %v", body)
+	}
+	acc := body["accounts"].(map[string]any)
+	if acc["total"] != float64(1) || acc["online"] != float64(1) || acc["connected"] != float64(1) {
+		t.Fatalf("accounts = %v", acc)
+	}
+	if body["kill_switch"].(map[string]any)["enabled"] != false {
+		t.Fatalf("kill_switch = %v", body["kill_switch"])
+	}
+	features, _ := body["features"].(map[string]any)
+	items, _ := features["items"].([]any)
+	if len(items) == 0 {
+		t.Fatalf("features = %v", body["features"])
 	}
 }

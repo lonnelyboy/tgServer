@@ -54,6 +54,7 @@ func gwMakeHarness(t *testing.T, hasPolicy bool, policy func(p *domain.GroupPoli
 	if err != nil {
 		t.Fatalf("加载场景包失败: %v", err)
 	}
+	_ = pack.SetDebounceSec(0, false)
 	clk := &gwTestClock{t: time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC)}
 	r := repo.NewMemory(pack, &repo.MemoryOptions{Now: clk.now})
 	basePolicy := func(fn func(p *domain.GroupPolicy)) domain.GroupPolicy {

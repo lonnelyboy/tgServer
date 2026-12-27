@@ -12,7 +12,7 @@ import (
 )
 
 // Ollama Provider（对应 TS src/ai/ollama.ts）：本地/内网部署 VLM（如 qwen2.5vl、minicpm-v）走 POST {OLLAMA_URL}/api/chat，
-// json 模式 + temperature 0；图片以 images:[base64] 挂在 user 消息上。
+// temperature 0；图片以 images:[base64] 挂在 user 消息上。模型只回流水号或 SKIP/HUMAN，JSON 由程序拼接。
 
 // OllamaOptions 空值使用默认：BaseURL http://127.0.0.1:11434、Model qwen2.5vl:7b、Timeout 20s。
 type OllamaOptions struct {
@@ -81,8 +81,7 @@ func (o *Ollama) Chat(ctx context.Context, req ChatRequest) (string, error) {
 		"model":    model,
 		"messages": msgs,
 		"stream":   false,
-		"format":   "json",
-		"options":  map[string]any{"temperature": 0},
+		"options":  map[string]any{"temperature": 0, "num_ctx": 8192},
 	}
 	var data struct {
 		Message *struct {

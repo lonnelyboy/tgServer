@@ -172,7 +172,20 @@ func (g *Gateway) handleHTTPHello(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	g.presence.HttpHello(accountID, PresenceHelloInfo{ClientVersion: clientVersion, Groups: groups})
+	titles := parseWatchedGroupTitles(b["watchedGroups"])
+	for id := range titles {
+		found := false
+		for _, existing := range groups {
+			if existing == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			groups = append(groups, id)
+		}
+	}
+	g.presence.HttpHello(accountID, PresenceHelloInfo{ClientVersion: clientVersion, Groups: groups, GroupTitles: titles})
 	writeJSON(w, http.StatusOK, NewHelloOkFrame(accountID, listenGroups, g.nowMs()))
 }
 

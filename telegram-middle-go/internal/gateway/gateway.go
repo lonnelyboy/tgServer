@@ -26,9 +26,10 @@ type Options struct {
 	Repo       repo.Repository
 	Intake     *service.IntakeService
 	Outbound   *service.OutboundService
-	Media      media.Store      // 可 nil
-	TenantID   string           // 空 → "default"
-	KillSwitch KillSwitch       // 可 nil
+	Media      media.Store // 可 nil
+	TenantID   string      // 空 → "default"
+	KillSwitch KillSwitch  // 可 nil
+	Stats      *service.RuntimeStats
 	APIToken   string           // 全局兜底 token，空 = 不启用兜底
 	Bus        OutboundBus      // 可 nil
 	Now        func() time.Time // nil → time.Now
@@ -49,6 +50,7 @@ type Gateway struct {
 	media        media.Store
 	tenantID     string
 	killSwitch   KillSwitch
+	stats        *service.RuntimeStats
 	auth         *AccountAuth
 	presence     *Presence
 	hub          *hub
@@ -119,6 +121,7 @@ func New(opts Options) (*Gateway, error) {
 		media:        opts.Media,
 		tenantID:     tenantID,
 		killSwitch:   opts.KillSwitch,
+		stats:        opts.Stats,
 		auth:         NewAccountAuth(opts.Repo, &AccountAuthOptions{GlobalAPIToken: opts.APIToken}),
 		presence:     NewPresence(&PresenceOptions{Now: nowFn}),
 		nowFn:        nowFn,
@@ -246,6 +249,7 @@ func (g *Gateway) processGatewayEvents(ctx context.Context, accountID string, ev
 			continue
 		}
 		if g.killSwitch != nil && g.killSwitch.Enabled() {
+			g.stats.IncReceived()
 			results = append(results, EventResult{ChatID: ge.ChatID, MsgID: ge.MsgID, Action: "IGNORED", Reason: "kill_switch"})
 			continue
 		}

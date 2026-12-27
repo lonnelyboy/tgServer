@@ -34,6 +34,8 @@ import (
 type Extractor interface {
 	Model() string
 	Extract(ctx context.Context, input ai.ExtractInput) ai.ExtractResult
+	UnderstandText(ctx context.Context, userText string) ai.TextIntentResult
+	ReadSerial(ctx context.Context, input ai.SerialReadInput) ai.SerialReadResult
 }
 
 // Options 对应 TS ImageWorkerOptions。
@@ -45,8 +47,9 @@ type Options struct {
 	// Gateway 未配置（nil）时，所有图片任务转 HUMAN 并记录 ai_not_configured。
 	Gateway Extractor
 	// Ocr 可空（无 OCR 结果时护栏按未知降级）。
-	Ocr ai.OcrEngine
-	Now func() time.Time
+	Ocr      ai.OcrEngine
+	LiveFeed *service.LiveFeed
+	Now      func() time.Time
 	// BotReplyTimeoutSec 0 → 90；AskTimeoutSec 0 → 120；BatchSize 0 → 10。
 	BotReplyTimeoutSec int
 	AskTimeoutSec      int
@@ -155,6 +158,18 @@ func New(opts Options) (*ImageWorker, error) {
 	}, nil
 }
 
+func (w *ImageWorker) botReplyTimeoutSec() int {
+	if w.pack != nil {
+		if sec := w.pack.BotReplyTimeoutSec(); sec > 0 {
+			return sec
+		}
+	}
+	if w.opts.BotReplyTimeoutSec > 0 {
+		return w.opts.BotReplyTimeoutSec
+	}
+	return 90
+}
+
 // nilIfTypedNil 防止 (*ai.Gateway)(nil) 之类「带类型的 nil」被当成已配置。
 func nilIfTypedNil[T any](v T) T {
 	rv := reflect.ValueOf(&v).Elem()
@@ -227,28 +242,62 @@ type logMeta struct {
 	aiRawJSON string
 }
 
-// firstMediaKey 取 payload.media[0].mediaKey（内存仓储里是 []domain.MediaRef，PG 里是 []any，统一走 JSON）。
-func firstMediaKey(v any) string {
+func mediaKeys(v any) []string {
 	if v == nil {
-		return ""
+		return nil
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return ""
+		return nil
 	}
 	var list []struct {
 		MediaKey any `json:"mediaKey"`
 	}
-	if json.Unmarshal(b, &list) != nil || len(list) == 0 {
-		return ""
+	if json.Unmarshal(b, &list) != nil {
+		return nil
 	}
-	s, _ := list[0].MediaKey.(string)
-	return s
+	out := make([]string, 0, len(list))
+	seen := map[string]bool{}
+	for _, item := range list {
+		key, _ := item.MediaKey.(string)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, key)
+	}
+	return out
 }
 
 func payloadString(p map[string]any, key string) string {
 	s, _ := p[key].(string)
 	return s
+}
+
+func vagueCheckDefaultsToTrx(text string) bool {
+	s := strings.ToLower(strings.TrimSpace(text))
+	s = strings.NewReplacer(
+		" ", "", "\n", "", "\t", "",
+		"，", "", ",", "", "。", "", ".", "",
+		"！", "", "!", "", "？", "", "?", "", "、", "",
+	).Replace(s)
+	if s == "" {
+		return false
+	}
+	for _, marker := range []string{"流水", "订单", "serial", "order", "凭据"} {
+		if strings.Contains(s, marker) {
+			return false
+		}
+	}
+	switch s {
+	case "查下", "查一下", "查一查", "帮我查下", "帮我查一下", "帮忙查下", "帮忙查一下",
+		"看下", "看一下", "核对下", "核对一下", "确认下", "确认一下",
+		"麻烦查下", "麻烦查一下", "请查下", "请查一下",
+		"check", "pleasecheck", "plzcheck", "checkit", "lookup",
+		"verifica", "verificar", "confere", "conferir":
+		return true
+	}
+	return false
 }
 
 func (w *ImageWorker) processTask(ctx context.Context, task domain.TaskRecord) (Detail, error) {
@@ -257,109 +306,158 @@ func (w *ImageWorker) processTask(ctx context.Context, task domain.TaskRecord) (
 		return Detail{}, err
 	}
 	userText := payloadString(task.Payload, "userText")
-	mediaKey := firstMediaKey(task.Payload["media"])
-	if mediaKey == "" {
+	keys := mediaKeys(task.Payload["media"])
+	if len(keys) == 0 {
 		return w.finishSkipLike(ctx, task, "no_media", policy)
 	}
 
-	item, err := w.media.Get(ctx, mediaKey)
+	if strings.TrimSpace(userText) == "" || vagueCheckDefaultsToTrx(userText) {
+		return w.processPureImages(ctx, task, policy, keys)
+	}
+
+	item, err := w.media.Get(ctx, keys[0])
 	if err != nil {
 		return Detail{}, err
 	}
 	if item == nil {
-		return w.humanize(ctx, task, policy, "media_missing", "mediaKey="+mediaKey, false, logMeta{})
+		return w.humanize(ctx, task, policy, "media_missing", "mediaKey="+keys[0], false, logMeta{})
 	}
 
+	if w.gateway == nil {
+		return w.humanize(ctx, task, policy, "ai_not_configured", "", false, logMeta{})
+	}
+	understood := w.gateway.UnderstandText(ctx, userText)
+	meta := logMeta{modelUsed: w.gateway.Model(), aiRawJSON: truncate(understood.Raw, 4000)}
+	if !understood.OK {
+		detail := understood.Error
+		if detail == "" {
+			detail = truncate(understood.Raw, 500)
+		}
+		return w.humanize(ctx, task, policy, "ai_"+string(understood.Stage), detail, false, meta)
+	}
+	switch understood.Intent {
+	case "TRX":
+	case "SERIAL":
+		return w.replySerialFromImage(ctx, task, policy, item, userText, meta)
+	case "QUERY":
+		orderNo := ""
+		if cands := core.ExtractOrderNoCandidates(userText, w.pack.Config.OrderNo); len(cands) == 1 {
+			orderNo = cands[0].Value
+		}
+		plan := w.BuildPlan("query_order", PlanFields{OrderNo: orderNo}, "")
+		return w.applyPlan(ctx, task, policy, plan, meta, "L2_TEXT")
+	case "HUMAN":
+		return w.humanize(ctx, task, policy, "text_unclear", truncate(understood.Raw, 1000), false, meta)
+	default:
+		return w.applyPlan(ctx, task, policy, Plan{Kind: PlanSkip, Reason: "text_not_trx"}, meta, "L2_TEXT")
+	}
+
+	return w.processPureImages(ctx, task, policy, keys)
+}
+
+func (w *ImageWorker) replySerialFromImage(ctx context.Context, task domain.TaskRecord, policy *domain.GroupPolicy, item *media.Item, userText string, meta logMeta) (Detail, error) {
 	var ocrRes *ai.OcrResult
 	if w.ocr != nil {
 		if r, err := w.ocr.Recognize(ctx, item.Base64, item.Mime); err == nil {
 			ocrRes = r
 		}
 	}
-
-	// L1 直通：OCR/文字可确定则不进 VLM
-	if plan, ok := w.tryL1Fast(ocrRes, userText); ok {
-		return w.applyPlan(ctx, task, policy, plan, logMeta{}, "L1")
-	}
-
 	if w.gateway == nil {
-		return w.humanize(ctx, task, policy, "ai_not_configured", "", false, logMeta{})
+		return w.humanize(ctx, task, policy, "ai_not_configured", "", false, meta)
 	}
-
-	input := ai.ExtractInput{UserText: userText, ImageBase64: []string{item.Base64}}
+	ocrText := ""
 	if ocrRes != nil {
-		input.OcrLineLen = ocrRes.FirstLineLen
-		if len(ocrRes.CandidateEids) > 0 {
-			input.OcrCandidateEid = ocrRes.CandidateEids[0]
-		}
+		ocrText = strings.Join(ocrRes.Lines, "\n")
 	}
-	res := w.gateway.Extract(ctx, input)
-	meta := logMeta{modelUsed: w.gateway.Model(), aiRawJSON: truncate(res.Raw, 4000)}
-
+	res := w.gateway.ReadSerial(ctx, ai.SerialReadInput{OcrText: ocrText, ImageBase64: item.Base64})
+	meta = logMeta{modelUsed: w.gateway.Model(), aiRawJSON: truncate(res.Raw, 4000)}
 	if !res.OK {
-		if res.Stage == ai.StageGuardrail {
-			violations := ""
-			if res.Guardrail != nil {
-				violations = strings.Join(res.Guardrail.Violations, ",")
-			}
-			return w.humanize(ctx, task, policy, "guardrail:"+violations, truncate(res.Raw, 1000), false, meta)
-		}
 		detail := res.Error
 		if detail == "" {
 			detail = truncate(res.Raw, 500)
 		}
 		return w.humanize(ctx, task, policy, "ai_"+string(res.Stage), detail, false, meta)
 	}
-
-	gr := res.Guardrail
-	if gr == nil {
-		gr = &core.GuardrailResult{Intent: core.AiIntent(res.Extraction.Intent)}
+	if res.Human {
+		return w.humanize(ctx, task, policy, "serial_unreadable", truncate(res.Raw, 500), false, meta)
 	}
-	plan := w.BuildPlan(string(gr.Intent), PlanFields{OrderNo: gr.OrderNo, PaymentEid: gr.PaymentEid, RefundEid: gr.RefundEid}, res.Extraction.UncertainReason)
-	return w.applyPlan(ctx, task, policy, plan, meta, "L2_VISION")
+	serial := res.Serial
+	if res.Skip || serial == "" || core.ValidateEid(serial).OK {
+		return w.applyPlan(ctx, task, policy, Plan{Kind: PlanSkip, Reason: "serial_not_found"}, meta, "L2_VISION")
+	}
+	nowMs := w.now().UnixMilli()
+	reason := "serial_read"
+	status := domain.LogSkipped
+	outcome := OutcomeSkipped
+	if isShadow(policy) {
+		reason = "shadow_serial"
+		status = domain.LogShadow
+		outcome = OutcomeShadow
+	}
+	if err := w.patch(ctx, task.TaskID, domain.StateSkipped, nil, map[string]any{"reason": reason, "imageEid": serial, "updatedAtMs": nowMs}); err != nil {
+		return Detail{}, err
+	}
+	if err := w.log(ctx, task, logEntry{tierUsed: "L2_VISION", status: status, reason: reason, meta: meta}); err != nil {
+		return Detail{}, err
+	}
+	return Detail{TaskID: task.TaskID, Outcome: outcome, Reason: reason}, nil
 }
 
-// tryL1Fast 商用 L1：ISBP 跳过；唯一合法 E → /trx；仅 D → 要单号；唯一文字单号 → /query。
-// 各意图受场景包 features 开关约束（当前默认仅 trx）。
-func (w *ImageWorker) tryL1Fast(ocr *ai.OcrResult, userText string) (Plan, bool) {
-	if ocr != nil {
-		joined := strings.Join(ocr.Lines, "\n")
-		if strings.Contains(strings.ToUpper(joined), "ISBP") {
-			return Plan{Kind: PlanSkip, Reason: "isbp"}, true
+func (w *ImageWorker) processPureImages(ctx context.Context, task domain.TaskRecord, policy *domain.GroupPolicy, keys []string) (Detail, error) {
+	var eList, dList []string
+	seenE := map[string]bool{}
+	seenD := map[string]bool{}
+	isbp := false
+	loaded := 0
+	for _, key := range keys {
+		item, err := w.media.Get(ctx, key)
+		if err != nil {
+			return Detail{}, err
 		}
-		var eList, dList []string
+		if item == nil {
+			continue
+		}
+		loaded++
+		if w.ocr == nil {
+			continue
+		}
+		ocr, err := w.ocr.Recognize(ctx, item.Base64, item.Mime)
+		if err != nil || ocr == nil {
+			continue
+		}
+		if strings.Contains(strings.ToUpper(strings.Join(ocr.Lines, "\n")), "ISBP") {
+			isbp = true
+		}
 		for _, cand := range ocr.CandidateEids {
 			v := core.ValidateEid(cand)
-			if !v.OK {
+			if !v.OK || core.ViolatesLineJoinRule(ocr.FirstLineLen, len(cand), w.pack.Config.Eid) {
 				continue
 			}
-			if core.ViolatesLineJoinRule(ocr.FirstLineLen, len(cand), w.pack.Config.Eid) {
-				continue
-			}
-			if v.Kind == core.EidKindE {
+			if v.Kind == core.EidKindE && !seenE[cand] {
+				seenE[cand] = true
 				eList = append(eList, cand)
-			} else if v.Kind == core.EidKindD {
+			} else if v.Kind == core.EidKindD && !seenD[cand] {
+				seenD[cand] = true
 				dList = append(dList, cand)
 			}
 		}
-		if len(eList) == 1 {
-			return w.BuildPlan("query_trx", PlanFields{PaymentEid: eList[0]}, ""), true
-		}
-		if len(eList) == 0 && len(dList) == 1 {
-			return w.BuildPlan("ask_order_no", PlanFields{RefundEid: dList[0]}, ""), true
-		}
-		if len(eList) > 1 {
-			return Plan{}, false // 多号冲突 → L2
-		}
 	}
-	// 仅在没有 OCR 流水候选时，用唯一文字单号直通（有 OCR 候选则交给 L2 交叉核对）
-	if ocr == nil || len(ocr.CandidateEids) == 0 {
-		cands := core.ExtractOrderNoCandidates(userText, w.pack.Config.OrderNo)
-		if len(cands) == 1 && cands[0].Value != "" {
-			return w.BuildPlan("query_order", PlanFields{OrderNo: cands[0].Value}, ""), true
-		}
+	if loaded == 0 {
+		return w.humanize(ctx, task, policy, "media_missing", "mediaKey="+keys[0], false, logMeta{})
 	}
-	return Plan{}, false
+	if len(eList) == 1 {
+		return w.applyPlan(ctx, task, policy, w.BuildPlan("query_trx", PlanFields{PaymentEid: eList[0]}, ""), logMeta{}, "L1")
+	}
+	if len(eList) == 0 && len(dList) == 1 {
+		return w.applyPlan(ctx, task, policy, w.BuildPlan("ask_order_no", PlanFields{RefundEid: dList[0]}, ""), logMeta{}, "L1")
+	}
+	reason := "credential_not_found"
+	if len(eList) > 1 {
+		reason = "credential_conflict"
+	} else if isbp {
+		reason = "isbp"
+	}
+	return w.applyPlan(ctx, task, policy, Plan{Kind: PlanSkip, Reason: reason}, logMeta{}, "L1")
 }
 
 func (w *ImageWorker) featureOn(id string) bool {
@@ -531,7 +629,7 @@ func (w *ImageWorker) applyPlan(ctx context.Context, task domain.TaskRecord, pol
 		}); err != nil {
 			return Detail{}, err
 		}
-		if _, err := w.repo.EnqueueOutbound(ctx, domain.NewOutbound(domain.OutboundDraft{
+		inserted, err := w.repo.EnqueueOutbound(ctx, domain.NewOutbound(domain.OutboundDraft{
 			TaskID:         task.TaskID,
 			IdempotencyKey: fmt.Sprintf("reply:%s:ask", task.TaskID),
 			TenantID:       task.TenantID,
@@ -541,8 +639,12 @@ func (w *ImageWorker) applyPlan(ctx context.Context, task domain.TaskRecord, pol
 			ReplyToMsgID:   task.AnchorMsgID,
 			ActionType:     domain.OutboundSendReply,
 			Payload:        map[string]any{"text": text, "replyToMsgId": task.AnchorMsgID, "ask": true},
-		})); err != nil {
+		}))
+		if err != nil {
 			return Detail{}, err
+		}
+		if inserted {
+			service.PushLiveReply(w.opts.LiveFeed, task.ChatID, task.AccountID, text, task.AnchorMsgID, nowMs)
 		}
 		if err := w.log(ctx, task, logEntry{tierUsed: tier, status: domain.LogReplied, finalReply: text, reason: "ask_order_number", meta: meta}); err != nil {
 			return Detail{}, err
@@ -565,10 +667,7 @@ func (w *ImageWorker) applyPlan(ctx context.Context, task domain.TaskRecord, pol
 	if !ok {
 		return Detail{}, errors.New("状态迁移失败: L1_PROCESSING --TO_CMD--> ?")
 	}
-	botTimeout := w.opts.BotReplyTimeoutSec
-	if botTimeout <= 0 {
-		botTimeout = 90
-	}
+	botTimeout := w.botReplyTimeoutSec()
 	deadline := now.Add(time.Duration(botTimeout) * time.Second)
 	if err := w.patch(ctx, task.TaskID, next, &deadline, map[string]any{
 		"intent":         plan.Intent,
@@ -710,6 +809,7 @@ func (w *ImageWorker) log(ctx context.Context, task domain.TaskRecord, e logEntr
 		LatencyMs:     0,
 		Status:        e.status,
 		Reason:        e.reason,
+		MsgTsMs:       payloadInt64Value(task.Payload, "msgTsMs"),
 	})
 }
 

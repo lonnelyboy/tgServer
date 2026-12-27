@@ -86,8 +86,21 @@ func TestIntakeGroupPolicyDisabledTakeoverSelf(t *testing.T) {
 	if r := handle(h.userEvent(intakeWithText("费率多少"))); !reflect.DeepEqual(r, IntakeResult{Action: IntakeIgnored, Reason: "group_disabled"}) {
 		t.Fatalf("r = %+v, want IGNORED group_disabled", r)
 	}
+
+	stats := NewRuntimeStats(h.clock.now)
+	gated, err := NewIntakeService(IntakeOptions{Repo: h.repo, Settings: h.settings, Pack: h.pack, Now: h.clock.now, Stats: stats})
+	if err != nil {
+		t.Fatalf("NewIntakeService stats: %v", err)
+	}
+	if _, err := gated.Handle(ctx, h.userEvent(intakeWithText("功能开着也不处理"))); err != nil {
+		t.Fatalf("gated Handle: %v", err)
+	}
+	snap := stats.Snapshot()
+	if snap.ReceivedTotal != 1 || snap.ProcessedTotal != 0 {
+		t.Fatalf("unchecked group stats=%+v, want received=1 processed=0", snap)
+	}
 	logs := h.repo.Logs()
-	if len(logs) != 1 || logs[0].Status != domain.LogSkipped || logs[0].Reason != "group_disabled" {
+	if len(logs) != 2 || logs[0].Status != domain.LogSkipped || logs[0].Reason != "group_disabled" || logs[1].Reason != "group_disabled" {
 		t.Fatalf("skip log group_disabled = %+v", logs)
 	}
 
@@ -101,13 +114,18 @@ func TestIntakeGroupPolicyDisabledTakeoverSelf(t *testing.T) {
 		t.Fatalf("r = %+v, want IGNORED human_takeover", r)
 	}
 	logs = h.repo.Logs()
-	if len(logs) != 2 || logs[1].Status != domain.LogSkipped || logs[1].Reason != "human_takeover" {
+	if len(logs) != 3 || logs[2].Status != domain.LogSkipped || logs[2].Reason != "human_takeover" {
 		t.Fatalf("skip log human_takeover = %+v", logs)
 	}
 
 	enabled := domain.NewGroupPolicy(1001, "acc1")
 	enabled.Enabled = true
 	if err := h.repo.UpsertPolicy(ctx, enabled); err != nil {
+		t.Fatal(err)
+	}
+	flags := h.pack.Features()
+	flags.ProcessSelf = false
+	if err := h.pack.SetFeatures(flags, false); err != nil {
 		t.Fatal(err)
 	}
 	self := h.userEvent(func(e *domain.InboundEvent) {
@@ -119,8 +137,38 @@ func TestIntakeGroupPolicyDisabledTakeoverSelf(t *testing.T) {
 		t.Fatalf("r = %+v, want IGNORED self_or_channel", r)
 	}
 	logs = h.repo.Logs()
-	if len(logs) != 3 || logs[2].Status != domain.LogSkipped || logs[2].Reason != "self_or_channel" {
+	if len(logs) != 4 || logs[3].Status != domain.LogSkipped || logs[3].Reason != "self_or_channel" {
 		t.Fatalf("skip log self_or_channel = %+v", logs)
+	}
+}
+
+func TestIntakeProcessSelfEnabled(t *testing.T) {
+	h := makeHarness()
+	self := h.userEvent(func(e *domain.InboundEvent) {
+		e.Text = "费率多少"
+		e.IsOut = true
+		e.SenderKind = domain.SenderSelfOut
+	})
+	r := h.handle(t, self)
+	if r.Action == IntakeIgnored && (r.Reason == "self_or_channel" || r.Reason == "self_echo") {
+		t.Fatalf("process_self on should handle self message, got %+v", r)
+	}
+	out := pullAll(t, h, "acc1")
+	if len(out) == 0 {
+		t.Fatalf("want outbound reply for self fee question, result=%+v", r)
+	}
+	echoText, _ := out[0].Payload["text"].(string)
+	if echoText == "" {
+		echoText, _ = out[0].Payload["command"].(string)
+	}
+	echo := h.userEvent(func(e *domain.InboundEvent) {
+		e.Text = echoText
+		e.IsOut = true
+		e.SenderKind = domain.SenderSelfOut
+	})
+	got := h.handle(t, echo)
+	if got.Action != IntakeIgnored || got.Reason != "self_echo" {
+		t.Fatalf("bot echo = %+v, want IGNORED self_echo", got)
 	}
 }
 
@@ -135,6 +183,9 @@ func TestIntakeSkipLogsNoRuleAndNoWaiting(t *testing.T) {
 	}
 	if logs[0].UserText != "随便聊聊天气" {
 		t.Fatalf("user_text = %q", logs[0].UserText)
+	}
+	if logs[0].MsgTsMs <= 0 {
+		t.Fatalf("msg_ts_ms = %d", logs[0].MsgTsMs)
 	}
 
 	bot := h.botEvent(intakeWithText("无关机器人回包"))
@@ -159,6 +210,17 @@ func TestIntakeScenarioCPayoutSuccessReceipt(t *testing.T) {
 	intakeExpectEq(t, "replyToMsgId", out[0].ReplyToMsgID, bot.MsgID)
 	intakeExpectEq(t, "payload.text", out[0].Payload["text"], any("请群内不低于两位 “确认下发”，我们安排即时出款，感谢理解"))
 	intakeExpectEq(t, "task.state", intakeTestTask(t, h, r.TaskID).State, domain.StateReplied)
+	live := h.liveFeed.List(bot.ChatID, 10)
+	foundReply := false
+	for _, msg := range live {
+		if msg.SenderKind == SenderKindReply && msg.Text == "请群内不低于两位 “确认下发”，我们安排即时出款，感谢理解" {
+			foundReply = true
+			break
+		}
+	}
+	if !foundReply {
+		t.Fatalf("live feed missing processed reply: %+v", live)
+	}
 }
 
 func TestIntakeScenarioCPayoutFailureReceipt(t *testing.T) {
@@ -282,6 +344,18 @@ func TestIntakeScenarioAEidTrxQuery(t *testing.T) {
 	intakeExpectEq(t, "outbound count", len(out), 1)
 	intakeExpectEq(t, "actionType", out[0].ActionType, domain.OutboundSendReply)
 	intakeExpectEq(t, "replyToMsgId", out[0].ReplyToMsgID, bot.MsgID)
+}
+
+func TestIntakeCaptionPhotoDefersToVision(t *testing.T) {
+	h := makeHarness()
+	r := h.handle(t, h.userEvent(func(e *domain.InboundEvent) {
+		e.MsgType = domain.MsgPhoto
+		e.Media = []domain.MediaRef{{MediaKey: "photo:caption"}}
+		e.Text = "hello " + intakeTestEID
+	}))
+	intakeExpectEq(t, "action", r.Action, IntakeDeferred)
+	intakeExpectEq(t, "reason", r.Reason, "needs_l1_l2")
+	intakeExpectEq(t, "outbound", len(pullAll(t, h, "acc1")), 0)
 }
 
 func TestIntakeScenarioANotFoundAndR12c(t *testing.T) {

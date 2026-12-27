@@ -4,12 +4,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
-  ChatDotRound,
   ChatLineRound,
-  Document,
+  Guide,
   List,
   Odometer,
-  Promotion,
   Setting,
   Switch,
   Tickets,
@@ -19,6 +17,8 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useStatusStore } from '@/stores/status'
 import { formatTime } from '@/utils/format'
+import { usePolling } from '@/composables/usePolling'
+import * as adminApi from '@/api/admin'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,10 +28,32 @@ const status = useStatusStore()
 const now = ref(new Date())
 let clock: ReturnType<typeof setInterval> | null = null
 
+async function loadRuntime(): Promise<void> {
+  try {
+    const res = await adminApi.getRuntime()
+    status.setRuntime({
+      receivedPerSec: res.received_per_sec,
+      processedPerSec: res.processed_per_sec,
+      received10s: res.received_10s,
+      processed10s: res.processed_10s,
+      online: res.accounts.online,
+      connected: res.accounts.connected,
+      total: res.accounts.total,
+      accounts: res.accounts.items ?? [],
+      killSwitch: res.kill_switch?.enabled === true,
+    })
+  } catch {
+    // 轮询失败保持上次数字
+  }
+}
+
+const runtimePoller = usePolling(loadRuntime, 1000, true)
+
 onMounted(() => {
   clock = setInterval(() => {
     now.value = new Date()
   }, 1000)
+  runtimePoller.start()
 })
 
 onBeforeUnmount(() => {
@@ -39,6 +61,7 @@ onBeforeUnmount(() => {
     clearInterval(clock)
     clock = null
   }
+  runtimePoller.stop()
 })
 
 /** 菜单高亮：取路径前两段（/settings/rates → /settings/rates） */
@@ -47,8 +70,12 @@ const activeMenu = computed(() => route.path)
 const killSwitchOn = computed(() => status.killSwitch === true)
 const accountsText = computed(() => {
   if (status.accountsOnline === null || status.accountsTotal === null) return '—'
-  return `${status.accountsOnline}/${status.accountsTotal}`
+  const connected = status.accountsConnected ?? status.accountsOnline
+  return `${connected}/${status.accountsTotal}`
 })
+
+const receivedText = computed(() => (status.receivedPerSec === null ? '—' : String(status.receivedPerSec)))
+const processedText = computed(() => (status.processedPerSec === null ? '—' : String(status.processedPerSec)))
 
 const actorText = computed(() => {
   const me = auth.me
@@ -89,29 +116,21 @@ async function onLogout(): Promise<void> {
           <el-icon><Odometer /></el-icon>
           <span>总览</span>
         </el-menu-item>
-        <el-menu-item index="/groups">
-          <el-icon><ChatDotRound /></el-icon>
-          <span>群管理</span>
-        </el-menu-item>
-        <el-menu-item index="/logs">
-          <el-icon><Document /></el-icon>
-          <span>消息日志</span>
-        </el-menu-item>
-        <el-menu-item index="/outbound">
-          <el-icon><Promotion /></el-icon>
-          <span>下行队列</span>
-        </el-menu-item>
         <el-menu-item index="/features">
           <el-icon><Switch /></el-icon>
           <span>功能开关</span>
         </el-menu-item>
+        <el-menu-item index="/inbox">
+          <el-icon><ChatLineRound /></el-icon>
+          <span>实时消息</span>
+        </el-menu-item>
+        <el-menu-item index="/logic">
+          <el-icon><Guide /></el-icon>
+          <span>判定逻辑</span>
+        </el-menu-item>
         <el-menu-item index="/accounts">
           <el-icon><User /></el-icon>
           <span>账号管理</span>
-        </el-menu-item>
-        <el-menu-item index="/inbox">
-          <el-icon><ChatLineRound /></el-icon>
-          <span>会话</span>
         </el-menu-item>
         <el-sub-menu index="/settings">
           <template #title>
@@ -147,8 +166,18 @@ async function onLogout(): Promise<void> {
         <el-tag v-else type="success" effect="plain" size="small" class="header-badge">运行中</el-tag>
 
         <span class="header-item">
-          在线账号
+          Telegram 连接
           <strong class="mono">{{ accountsText }}</strong>
+        </span>
+        <span class="header-item">
+          接收
+          <strong class="mono">{{ receivedText }}</strong>
+          /秒
+        </span>
+        <span class="header-item">
+          处理
+          <strong class="mono">{{ processedText }}</strong>
+          /秒
         </span>
         <span class="header-item mono">{{ formatTime(now) }}</span>
 

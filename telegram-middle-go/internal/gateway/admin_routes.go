@@ -34,7 +34,39 @@ type adminAccountsResponse struct {
 
 func (g *Gateway) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/admin/gateway/accounts", g.handleAdminAccounts)
+	mux.HandleFunc("GET /v1/admin/watched-groups", g.handleAdminWatchedGroups)
 	mux.HandleFunc("PUT /v1/admin/gateway/accounts/{accountId}/token", g.handleAdminSetToken)
+}
+
+type watchedGroupView struct {
+	ChatID    int64  `json:"chat_id"`
+	Title     string `json:"title"`
+	AccountID string `json:"account_id"`
+}
+
+// handleAdminWatchedGroups GET /v1/admin/watched-groups
+// 返回 Telegram 启动/握手时上报的勾选群，供管理端在还没有消息时列出。
+func (g *Gateway) handleAdminWatchedGroups(w http.ResponseWriter, r *http.Request) {
+	items := make([]watchedGroupView, 0)
+	seen := map[int64]bool{}
+	for _, p := range g.presence.List() {
+		for _, chatID := range p.ClientGroups {
+			if chatID == 0 || seen[chatID] {
+				continue
+			}
+			seen[chatID] = true
+			title := ""
+			if p.ClientGroupTitles != nil {
+				title = p.ClientGroupTitles[chatID]
+			}
+			items = append(items, watchedGroupView{
+				ChatID:    chatID,
+				Title:     title,
+				AccountID: p.AccountID,
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func optionalString(p *string) *string {

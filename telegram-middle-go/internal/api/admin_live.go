@@ -57,11 +57,22 @@ func (h *adminLiveHub) remove(c *adminLiveConn) {
 }
 
 func (h *adminLiveHub) Broadcast(kind string, chatID int64) {
-	payload, err := json.Marshal(adminLiveEvent{
+	h.broadcastJSON(adminLiveEvent{
 		Type:   "invalidate",
 		Kind:   kind,
 		ChatID: chatID,
 	})
+}
+
+func (h *adminLiveHub) BroadcastMessage(msg any) {
+	h.broadcastJSON(map[string]any{
+		"type":    "message",
+		"message": msg,
+	})
+}
+
+func (h *adminLiveHub) broadcastJSON(v any) {
+	payload, err := json.Marshal(v)
 	if err != nil {
 		return
 	}

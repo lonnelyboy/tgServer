@@ -15,11 +15,40 @@ vi.mock('@/api/admin', () => ({
     pack: { id: 'pix', version: '1.0.0' },
     server_time: new Date().toISOString(),
   }),
+  getRuntime: vi.fn().mockResolvedValue({
+    received_per_sec: 2,
+    processed_per_sec: 1,
+    received_10s: 8,
+    processed_10s: 7,
+    received_total: 20,
+    processed_total: 19,
+    accounts: { total: 3, online: 2, connected: 2, offline: 1, items: [] },
+    kill_switch: { enabled: false },
+    features: { features: {}, items: [] },
+    server_time: new Date().toISOString(),
+  }),
   listOutbound: vi.fn().mockResolvedValue({ total: 0, items: [] }),
   listTickets: vi.fn().mockResolvedValue({ total: 0, items: [] }),
   listAccounts: vi.fn().mockResolvedValue({ accounts: [] }),
   listGroups: vi.fn().mockResolvedValue({ total: 0, items: [] }),
   listLogs: vi.fn().mockResolvedValue({ total: 0, items: [] }),
+  listLiveMessages: vi.fn().mockResolvedValue({ items: [] }),
+  listWatchedGroups: vi.fn().mockResolvedValue({ items: [] }),
+  getFeatures: vi.fn().mockResolvedValue({ features: {}, items: [] }),
+  getDebounce: vi.fn().mockResolvedValue({ seconds: 4 }),
+  updateDebounce: vi.fn().mockResolvedValue({ seconds: 4 }),
+  getBotReplyTimeout: vi.fn().mockResolvedValue({ seconds: 90 }),
+  updateBotReplyTimeout: vi.fn().mockResolvedValue({ seconds: 90 }),
+  getOpsRoles: vi.fn().mockResolvedValue({
+    query_bots: [],
+    support_accounts: [],
+    support_nick_prefixes: ['支付运营TR-'],
+  }),
+  updateOpsRoles: vi.fn().mockResolvedValue({
+    query_bots: [],
+    support_accounts: [],
+    support_nick_prefixes: ['支付运营TR-'],
+  }),
   listAudit: vi.fn().mockResolvedValue({ total: 0, items: [] }),
   listReplyTemplates: vi.fn().mockResolvedValue({ templates: [], version: 1 }),
   listKeywordGroups: vi.fn().mockResolvedValue({ groups: [], version: 1 }),
@@ -57,7 +86,21 @@ describe('页面冒烟测试', () => {
     const { default: Dashboard } = await import('@/views/Dashboard.vue')
     const wrapper = await mountView(Dashboard, '/dashboard')
     expect(wrapper.text()).toContain('总览')
+    expect(wrapper.text()).toContain('Telegram 连接')
     expect(wrapper.text()).toContain('2/3')
+    expect(wrapper.text()).toContain('条/秒')
+    wrapper.unmount()
+  })
+
+  it('功能开关页能挂载群设置', async () => {
+    const { default: Features } = await import('@/views/Features.vue')
+    const wrapper = await mountView(Features, '/features')
+    expect(wrapper.text()).toContain('功能开关')
+    expect(wrapper.text()).toContain('群设置')
+    expect(wrapper.text()).toContain('消息抖动')
+    expect(wrapper.text()).toContain('等待查询机器人回包')
+    expect(wrapper.text()).toContain('查询机器人与运营客服')
+    expect(wrapper.text()).toContain('默认仍不处理任何消息')
     wrapper.unmount()
   })
 

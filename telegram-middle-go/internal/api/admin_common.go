@@ -27,6 +27,7 @@ func (s *Server) registerAdminV2Routes() {
 
 	// 总览
 	s.mux.HandleFunc("GET /v1/admin/overview", s.handleAdminOverview)
+	s.mux.HandleFunc("GET /v1/admin/runtime", s.handleAdminRuntime)
 
 	// 账号
 	s.mux.HandleFunc("GET /v1/admin/accounts", s.handleAdminListAccounts)
@@ -55,6 +56,8 @@ func (s *Server) registerAdminV2Routes() {
 
 	// 管理端实时推送（WebSocket）
 	s.mux.HandleFunc("GET "+adminLivePath, s.handleAdminLiveWS)
+	s.mux.HandleFunc("GET /v1/admin/live-messages", s.handleAdminLiveMessages)
+	s.mux.HandleFunc("POST /v1/admin/live-messages/click", s.handleAdminLiveClick)
 
 	// 话术模板列表 / 审计
 	s.mux.HandleFunc("GET /v1/admin/reply-templates", s.handleAdminListTemplates)
@@ -379,6 +382,7 @@ type adminLogView struct {
 	LatencyMs     int      `json:"latency_ms"`
 	Status        string   `json:"status"`
 	Reason        string   `json:"reason"`
+	MsgTsMs       int64    `json:"msg_ts_ms"`
 	CreatedAt     string   `json:"created_at"`
 }
 
@@ -412,6 +416,7 @@ func adminLogViewOf(l domain.LogRow) adminLogView {
 		LatencyMs:     l.LatencyMs,
 		Status:        string(l.Status),
 		Reason:        l.Reason,
+		MsgTsMs:       l.MsgTsMs,
 		CreatedAt:     isoTime(l.CreatedAt),
 	}
 }

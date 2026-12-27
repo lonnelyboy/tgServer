@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import * as adminApi from '@/api/admin'
 import type { LogRow } from '@/types/admin'
 import { LOG_STATUSES } from '@/types/admin'
-import { formatTime, truncate } from '@/utils/format'
+import { formatLogTime, formatTime, truncate } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import JsonBlock from '@/components/JsonBlock.vue'
@@ -189,6 +189,10 @@ function isFailed(row: LogRow): boolean {
                 <dd class="mono">{{ row.prompt_version || '—' }}</dd>
                 <dt>latency_ms</dt>
                 <dd class="mono">{{ row.latency_ms }} ms</dd>
+                <dt>发送时间</dt>
+                <dd class="mono">{{ formatLogTime(row.msg_ts_ms, row.created_at) }}</dd>
+                <dt>入库时间</dt>
+                <dd class="mono">{{ formatTime(row.created_at) }}</dd>
               </dl>
 
               <h4 class="detail-title">user_text</h4>
@@ -214,9 +218,9 @@ function isFailed(row: LogRow): boolean {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="时间" width="160">
+        <el-table-column label="发送时间" width="160">
           <template #default="{ row }">
-            <span class="mono">{{ formatTime(row.created_at) }}</span>
+            <span class="mono">{{ formatLogTime(row.msg_ts_ms, row.created_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="群" width="140">

@@ -47,8 +47,9 @@ func makeHarness(t *testing.T, policy func(p *domain.GroupPolicy)) *harness {
 	if err != nil {
 		t.Fatalf("加载场景包失败: %v", err)
 	}
-	// 单测覆盖 A~F；生产包默认仅 trx
+	// 单测覆盖 A~F；生产包默认仅 trx。抖动默认关掉，避免图片用例被缓冲。
 	pack.Config.Features = core.FeaturesAllOn()
+	_ = pack.SetDebounceSec(0, false)
 	clk := &harnessClock{t: time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC)}
 	r := repo.NewMemory(pack, &repo.MemoryOptions{Now: clk.now})
 	if policy != nil {

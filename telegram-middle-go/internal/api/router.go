@@ -83,6 +83,8 @@ type Deps struct {
 	Outbound  *service.OutboundService
 	Scheduler *service.SchedulerService
 	Media     media.Store
+	LiveFeed  *service.LiveFeed
+	Stats     *service.RuntimeStats
 	// Now 时钟（测试注入）；nil → time.Now。
 	Now func() time.Time
 }
@@ -115,6 +117,11 @@ func New(deps Deps) *Server {
 	if deps.Repo != nil {
 		deps.Repo.SubscribeAdminInvalidate(func(kind string, chatID int64) {
 			s.adminLive.Broadcast(kind, chatID)
+		})
+	}
+	if deps.LiveFeed != nil {
+		deps.LiveFeed.Subscribe(func(msg service.LiveMessage) {
+			s.adminLive.BroadcastMessage(msg)
 		})
 	}
 	s.routes()

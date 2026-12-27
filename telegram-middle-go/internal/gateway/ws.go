@@ -504,7 +504,7 @@ func (c *wsConn) onHello(frame *HelloFrame) error {
 	}
 	c.setAccount(accountID, frame.ClientVersion)
 	g.putConn(accountID, c)
-	g.presence.WsHello(accountID, PresenceHelloInfo{ClientVersion: frame.ClientVersion, Groups: frame.Groups})
+	g.presence.WsHello(accountID, PresenceHelloInfo{ClientVersion: frame.ClientVersion, Groups: frame.Groups, GroupTitles: frame.GroupTitles})
 	g.hub.register(accountID, c.getPusher())
 	c.sendFrame(NewHelloOkFrame(accountID, listenGroups, g.nowMs()))
 	g.logf("hello account=%s client=%s listenGroups=%d", accountID, orDash(frame.ClientVersion), len(listenGroups))

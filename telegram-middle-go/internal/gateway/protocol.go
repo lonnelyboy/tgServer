@@ -14,6 +14,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"telegram-cs-go/internal/domain"
 	"telegram-cs-go/internal/service"
@@ -86,18 +87,20 @@ type GatewayMedia struct {
 // GatewayEvent 协议入站事件（对应 TS GatewayEvent）。
 type GatewayEvent struct {
 	// AccountID 可选：带则必须与 token 绑定的 accountId 一致（空串 = TS undefined）
-	AccountID   string          `json:"accountId,omitempty"`
-	ChatID      int64           `json:"chatId"`
-	MsgID       int64           `json:"msgId"`
-	MsgTsMs     int64           `json:"msgTsMs,omitempty"` // 0 = TS undefined
-	Sender      *GatewaySender  `json:"sender,omitempty"`
-	MsgType     *string         `json:"msgType,omitempty"` // nil = TS undefined
-	Text        string          `json:"text"`
-	ReplyTo     *GatewayReplyTo `json:"replyTo"` // nil = TS null
-	TopicRootID  int64          `json:"topicRootId"`
-	Keyboard     []string       `json:"keyboard,omitempty"`
-	MediaGroupID string         `json:"mediaGroupId,omitempty"`
-	Media        []GatewayMedia `json:"media"`
+	AccountID       string                  `json:"accountId,omitempty"`
+	ChatID          int64                   `json:"chatId"`
+	ChatTitle       string                  `json:"chatTitle,omitempty"`
+	MsgID           int64                   `json:"msgId"`
+	MsgTsMs         int64                   `json:"msgTsMs,omitempty"` // 0 = TS undefined
+	Sender          *GatewaySender          `json:"sender,omitempty"`
+	MsgType         *string                 `json:"msgType,omitempty"` // nil = TS undefined
+	Text            string                  `json:"text"`
+	ReplyTo         *GatewayReplyTo         `json:"replyTo"` // nil = TS null
+	TopicRootID     int64                   `json:"topicRootId"`
+	Keyboard        []string                `json:"keyboard,omitempty"`
+	KeyboardButtons []domain.KeyboardButton `json:"-"`
+	MediaGroupID    string                  `json:"mediaGroupId,omitempty"`
+	Media           []GatewayMedia          `json:"media"`
 }
 
 // OutboundItem 下行消息项（对应 TS OutboundItem）。
@@ -141,6 +144,8 @@ type HelloFrame struct {
 	ClientVersion string `json:"clientVersion,omitempty"`
 	// Groups 转发端当前监听的群（仅记录/排查；以服务端 listenGroups 为准）
 	Groups []int64 `json:"groups,omitempty"`
+	// GroupTitles 勾选群的标题，启动时同步给管理端。
+	GroupTitles map[int64]string `json:"-"`
 	// AccountID 仅全局 API_TOKEN 兜底时必填
 	AccountID string `json:"accountId,omitempty"`
 }
@@ -236,6 +241,30 @@ type ParseResult struct {
 
 func parseFail(code, message, id string) ParseResult {
 	return ParseResult{OK: false, Code: code, Message: message, ID: id}
+}
+
+func parseWatchedGroupTitles(raw any) map[int64]string {
+	arr, ok := raw.([]any)
+	if !ok || len(arr) == 0 {
+		return nil
+	}
+	out := make(map[int64]string, len(arr))
+	for _, item := range arr {
+		row, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, ok := isNum(row["id"])
+		if !ok || id == 0 {
+			continue
+		}
+		title, _ := row["title"].(string)
+		out[int64(id)] = title
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // isNum 对应 TS isNum：number 且有限。JSON 解码后数字为 float64；同时兼容进程内直接传入的整数类型。
@@ -337,6 +366,19 @@ func ParseClientFrame(raw string) ParseResult {
 				}
 			}
 			frame.Groups = groups
+		}
+		frame.GroupTitles = parseWatchedGroupTitles(obj["watchedGroups"])
+		for id := range frame.GroupTitles {
+			found := false
+			for _, existing := range frame.Groups {
+				if existing == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				frame.Groups = append(frame.Groups, id)
+			}
 		}
 		if s, ok := obj["accountId"].(string); ok && s != "" {
 			frame.AccountID = s
@@ -449,6 +491,11 @@ func ValidateGatewayEvent(raw any) (GatewayEvent, string) {
 			return GatewayEvent{}, "event.text 必须是字符串"
 		}
 	}
+	if v, exists := obj["chatTitle"]; exists {
+		if _, ok := v.(string); !ok {
+			return GatewayEvent{}, "event.chatTitle 必须是字符串"
+		}
+	}
 	if v, exists := obj["topicRootId"]; exists {
 		if _, ok := isNum(v); !ok {
 			return GatewayEvent{}, "event.topicRootId 必须是数字"
@@ -515,16 +562,35 @@ func ValidateGatewayEvent(raw any) (GatewayEvent, string) {
 	}
 
 	var keyboard []string
+	var keyboardButtons []domain.KeyboardButton
 	if v, exists := obj["keyboard"]; exists {
 		arr, ok := v.([]any)
 		if !ok {
-			return GatewayEvent{}, "event.keyboard 必须是字符串数组"
+			return GatewayEvent{}, "event.keyboard 必须是数组"
 		}
 		keyboard = make([]string, 0, len(arr))
+		keyboardButtons = make([]domain.KeyboardButton, 0, len(arr))
 		for _, x := range arr {
 			if s, ok := x.(string); ok {
+				if s == "" {
+					continue
+				}
 				keyboard = append(keyboard, s)
+				keyboardButtons = append(keyboardButtons, domain.KeyboardButton{Text: s})
+				continue
 			}
+			item, ok := x.(map[string]any)
+			if !ok {
+				continue
+			}
+			text, _ := item["text"].(string)
+			text = strings.TrimSpace(text)
+			if text == "" {
+				continue
+			}
+			typ, _ := item["type"].(string)
+			keyboard = append(keyboard, text)
+			keyboardButtons = append(keyboardButtons, domain.KeyboardButton{Text: text, Type: strings.TrimSpace(typ)})
 		}
 	}
 
@@ -578,7 +644,8 @@ func ValidateGatewayEvent(raw any) (GatewayEvent, string) {
 		ReplyTo: replyTo,
 		Media:   media,
 		// Keyboard nil 表示未提供；非 nil 空切片表示提供了空数组（与 TS undefined / [] 对应）
-		Keyboard: keyboard,
+		Keyboard:        keyboard,
+		KeyboardButtons: keyboardButtons,
 	}
 	if s, ok := obj["accountId"].(string); ok && s != "" {
 		ev.AccountID = s
@@ -588,6 +655,9 @@ func ValidateGatewayEvent(raw any) (GatewayEvent, string) {
 	}
 	if s, ok := obj["text"].(string); ok {
 		ev.Text = s
+	}
+	if s, ok := obj["chatTitle"].(string); ok {
+		ev.ChatTitle = strings.TrimSpace(s)
 	}
 	if f, ok := isNum(obj["topicRootId"]); ok {
 		ev.TopicRootID = int64(f)
@@ -642,6 +712,13 @@ func ToInboundEvent(accountID, tenantID string, ge GatewayEvent, nowMs int64) do
 
 	keyboard := make([]string, 0, len(ge.Keyboard))
 	keyboard = append(keyboard, ge.Keyboard...)
+	keyboardButtons := make([]domain.KeyboardButton, 0, len(ge.KeyboardButtons))
+	keyboardButtons = append(keyboardButtons, ge.KeyboardButtons...)
+	if len(keyboardButtons) == 0 {
+		for _, text := range keyboard {
+			keyboardButtons = append(keyboardButtons, domain.KeyboardButton{Text: text})
+		}
+	}
 
 	msgTsMs := nowMs
 	if ge.MsgTsMs > 0 {
@@ -649,27 +726,29 @@ func ToInboundEvent(accountID, tenantID string, ge GatewayEvent, nowMs int64) do
 	}
 
 	return domain.InboundEvent{
-		TenantID:       tenantID,
-		EventID:        fmt.Sprintf("%s:%d:%d", accountID, ge.ChatID, ge.MsgID),
-		AccountID:      accountID,
-		ChatID:         ge.ChatID,
-		MsgID:          ge.MsgID,
-		TopicRootID:    ge.TopicRootID,
-		UserID:         sender.UserID,
-		SenderKind:     senderKind,
-		SenderUsername: sender.Username,
-		SenderName:     sender.Name,
-		FromBot:        isBot,
-		IsOut:          isSelf,
-		MsgType:        NormalizeMsgType(ge.MsgType),
-		Text:           ge.Text,
-		ReplyToMsgID:   replyToMsgID,
-		ReplyToText:    replyToText,
-		GroupID:        strconv.FormatInt(ge.ChatID, 10),
-		MediaGroupID:   ge.MediaGroupID,
-		Media:          media,
-		Keyboard:       keyboard,
-		MsgTsMs:        msgTsMs,
+		TenantID:        tenantID,
+		EventID:         fmt.Sprintf("%s:%d:%d", accountID, ge.ChatID, ge.MsgID),
+		AccountID:       accountID,
+		ChatID:          ge.ChatID,
+		ChatTitle:       ge.ChatTitle,
+		MsgID:           ge.MsgID,
+		TopicRootID:     ge.TopicRootID,
+		UserID:          sender.UserID,
+		SenderKind:      senderKind,
+		SenderUsername:  sender.Username,
+		SenderName:      sender.Name,
+		FromBot:         isBot,
+		IsOut:           isSelf,
+		MsgType:         NormalizeMsgType(ge.MsgType),
+		Text:            ge.Text,
+		ReplyToMsgID:    replyToMsgID,
+		ReplyToText:     replyToText,
+		GroupID:         strconv.FormatInt(ge.ChatID, 10),
+		MediaGroupID:    ge.MediaGroupID,
+		Media:           media,
+		Keyboard:        keyboard,
+		KeyboardButtons: keyboardButtons,
+		MsgTsMs:         msgTsMs,
 	}
 }
 

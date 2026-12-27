@@ -191,18 +191,18 @@ func openRuntime(ctx context.Context, cfg config.Config, stderr io.Writer) (*run
 }
 
 // wireServices 对应 TS wireServices：intake / outbound / scheduler（settings 来自 runtime）。
-func wireServices(r repo.Repository, settings *service.SettingsService, pack *scenario.ScenarioPack) (*service.IntakeService, *service.OutboundService, *service.SchedulerService, error) {
-	intake, err := service.NewIntakeService(service.IntakeOptions{Repo: r, Settings: settings, Pack: pack})
+func wireServices(r repo.Repository, settings *service.SettingsService, pack *scenario.ScenarioPack, liveFeed *service.LiveFeed, stats *service.RuntimeStats) (*service.IntakeService, *service.OutboundService, *service.SchedulerService, error) {
+	intake, err := service.NewIntakeService(service.IntakeOptions{Repo: r, Settings: settings, Pack: pack, LiveFeed: liveFeed, Stats: stats})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("初始化 intake 失败: %w", err)
 	}
-	outbound := service.NewOutboundService(r, nil)
-	scheduler := service.NewSchedulerService(service.SchedulerOptions{Repo: r, Settings: settings, Pack: pack})
+	outbound := service.NewOutboundService(r, &service.OutboundOptions{Pack: pack})
+	scheduler := service.NewSchedulerService(service.SchedulerOptions{Repo: r, Settings: settings, Pack: pack, LiveFeed: liveFeed})
 	return intake, outbound, scheduler, nil
 }
 
 // buildImageWorker 对应 TS makeImageWorker：本地 VLM 网关（Ollama / OpenAI 兼容）+ L1 OCR（默认 CPU PP-OCR）。
-func buildImageWorker(cfg config.Config, rt *runtime) (*worker.ImageWorker, error) {
+func buildImageWorker(cfg config.Config, rt *runtime, liveFeed *service.LiveFeed) (*worker.ImageWorker, error) {
 	aiGateway, err := ai.NewFromConfig(cfg, rt.pack)
 	if err != nil {
 		return nil, fmt.Errorf("初始化 AI 网关失败: %w", err)
@@ -214,6 +214,7 @@ func buildImageWorker(cfg config.Config, rt *runtime) (*worker.ImageWorker, erro
 		Media:    rt.media,
 		Gateway:  aiGateway,
 		Ocr:      buildOcrEngine(cfg),
+		LiveFeed: liveFeed,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("初始化 worker 失败: %w", err)
@@ -267,7 +268,9 @@ func cmdAPI(ctx context.Context, cfg config.Config, withWorkers bool, stdout, st
 	}
 	defer rt.close()
 
-	intake, outbound, scheduler, err := wireServices(rt.repo, rt.settings, rt.pack)
+	liveFeed := service.NewLiveFeed(500)
+	stats := service.NewRuntimeStats(nil)
+	intake, outbound, scheduler, err := wireServices(rt.repo, rt.settings, rt.pack, liveFeed, stats)
 	if err != nil {
 		return err
 	}
@@ -285,6 +288,7 @@ func cmdAPI(ctx context.Context, cfg config.Config, withWorkers bool, stdout, st
 		Media:        rt.media,
 		TenantID:     cfg.TenantID,
 		KillSwitch:   killSwitch,
+		Stats:        stats,
 		APIToken:     cfg.APIToken,
 		Bus:          rt.outboundBus(),
 		PollInterval: poll,
@@ -300,7 +304,7 @@ func cmdAPI(ctx context.Context, cfg config.Config, withWorkers bool, stdout, st
 
 	if withWorkers {
 		go runSchedulerLoop(ctx, scheduler, cfg.SchedulerInterval, stderr, false)
-		w, err := buildImageWorker(cfg, rt)
+		w, err := buildImageWorker(cfg, rt, liveFeed)
 		if err != nil {
 			gw.Close()
 			return err
@@ -324,6 +328,8 @@ func cmdAPI(ctx context.Context, cfg config.Config, withWorkers bool, stdout, st
 		Outbound:      outbound,
 		Scheduler:     scheduler,
 		Media:         rt.media,
+		LiveFeed:      liveFeed,
+		Stats:         stats,
 	})
 	srv := &http.Server{
 		Addr:              cfg.Addr(),
@@ -435,7 +441,7 @@ func cmdScheduler(ctx context.Context, cfg config.Config, stdout, stderr io.Writ
 	}
 	defer rt.close()
 
-	_, _, scheduler, err := wireServices(rt.repo, rt.settings, rt.pack)
+	_, _, scheduler, err := wireServices(rt.repo, rt.settings, rt.pack, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -455,7 +461,7 @@ func cmdWorker(ctx context.Context, cfg config.Config, stdout, stderr io.Writer)
 	}
 	defer rt.close()
 
-	w, err := buildImageWorker(cfg, rt)
+	w, err := buildImageWorker(cfg, rt, nil)
 	if err != nil {
 		return err
 	}

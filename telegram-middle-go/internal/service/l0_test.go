@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"telegram-cs-go/internal/domain"
@@ -142,6 +143,9 @@ func TestL0SupportAlreadyHandledGate(t *testing.T) {
 		p.SupportAccounts = []string{"ops_tr"}
 		p.HandledLookAhead = 5
 	}})
+	if err := h.pack.SetDebounceSec(4, false); err != nil {
+		t.Fatal(err)
+	}
 	photo := h.userEvent(func(e *domain.InboundEvent) {
 		e.MsgType = domain.MsgPhoto
 		e.Media = []domain.MediaRef{{MediaKey: "p1"}}
@@ -159,7 +163,7 @@ func TestL0SupportAlreadyHandledGate(t *testing.T) {
 		e.ReplyToMsgID = photo.MsgID
 	}))
 
-	h.advance(debounceBarePhotoMs + 10)
+	h.advance(4000 + 10)
 	n, err := h.intake.FlushDebounce(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +186,9 @@ func TestL0SupportAlreadyHandledGate(t *testing.T) {
 
 func TestL0DebounceBarePhotoMergeText(t *testing.T) {
 	h := makeHarness()
+	if err := h.pack.SetDebounceSec(4, false); err != nil {
+		t.Fatal(err)
+	}
 	photo := h.userEvent(func(e *domain.InboundEvent) {
 		e.MsgType = domain.MsgPhoto
 		e.Media = []domain.MediaRef{{MediaKey: "p1"}}
@@ -191,14 +198,19 @@ func TestL0DebounceBarePhotoMergeText(t *testing.T) {
 	intakeExpectEq(t, "action", r1.Action, IntakeBuffered)
 
 	r2 := h.handle(t, h.userEvent(intakeWithText("TX12345678")))
-	// 同人补文字应立刻弹出合并
-	if r2.Action != IntakeDeferred && r2.Action != IntakeQueryCmdQueued && r2.Action != IntakeIgnored {
-		t.Fatalf("unexpected action after early flush: %+v", r2)
+	intakeExpectEq(t, "text buffered", r2.Action, IntakeBuffered)
+	h.advance(4000 + 10)
+	n, err := h.intake.FlushDebounce(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("flush n=%d err=%v", n, err)
 	}
 }
 
 func TestL0DebounceAlbumBuffered(t *testing.T) {
 	h := makeHarness()
+	if err := h.pack.SetDebounceSec(4, false); err != nil {
+		t.Fatal(err)
+	}
 	r := h.handle(t, h.userEvent(func(e *domain.InboundEvent) {
 		e.MsgType = domain.MsgPhoto
 		e.MediaGroupID = "album-9"
@@ -206,9 +218,77 @@ func TestL0DebounceAlbumBuffered(t *testing.T) {
 		e.Text = ""
 	}))
 	intakeExpectEq(t, "action", r.Action, IntakeBuffered)
-	h.advance(debounceAlbumMs + 5)
+	h.advance(4000 + 5)
 	n, err := h.intake.FlushDebounce(context.Background())
 	if err != nil || n != 1 {
 		t.Fatalf("flush n=%d err=%v", n, err)
+	}
+}
+
+func TestL0DebounceMergesUserMessages(t *testing.T) {
+	h := makeHarness()
+	if err := h.pack.SetDebounceSec(4, false); err != nil {
+		t.Fatal(err)
+	}
+	r1 := h.handle(t, h.userEvent(intakeWithText("先看这张")))
+	intakeExpectEq(t, "first", r1.Action, IntakeBuffered)
+	r2 := h.handle(t, h.userEvent(intakeWithText("费率多少")))
+	intakeExpectEq(t, "second", r2.Action, IntakeBuffered)
+	h.advance(4000 + 10)
+	n, err := h.intake.FlushDebounce(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("flush n=%d err=%v", n, err)
+	}
+	logs := h.repo.Logs()
+	if len(logs) != 1 || logs[0].UserText != "先看这张\n费率多少" {
+		t.Fatalf("merged log = %+v", logs)
+	}
+	live := h.liveFeed.List(1001, 10)
+	var merged *LiveMessage
+	for i := range live {
+		if len(live[i].RelatedMsgIDs) >= 2 {
+			merged = &live[i]
+			break
+		}
+	}
+	if merged == nil || merged.Text != "先看这张\n费率多少" {
+		t.Fatalf("merged live = %+v", live)
+	}
+}
+
+func TestL0DebounceDropsSupportQuoted(t *testing.T) {
+	h := makeHarness(harnessOpts{Policy: func(p *domain.GroupPolicy) {
+		p.SupportAccounts = []string{"ops_tr"}
+	}})
+	if err := h.pack.SetDebounceSec(4, false); err != nil {
+		t.Fatal(err)
+	}
+	quoted := h.userEvent(intakeWithText("这张已人工处理"))
+	kept := h.userEvent(intakeWithText("费率多少"))
+	intakeExpectEq(t, "quoted", h.handle(t, quoted).Action, IntakeBuffered)
+	intakeExpectEq(t, "kept", h.handle(t, kept).Action, IntakeBuffered)
+	_ = h.handle(t, h.userEvent(func(e *domain.InboundEvent) {
+		e.Text = "已处理"
+		e.SenderUsername = "ops_tr"
+		e.SenderName = "支付运营TR-1"
+		e.ReplyToMsgID = quoted.MsgID
+	}))
+	h.advance(4000 + 10)
+	n, err := h.intake.FlushDebounce(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("flush n=%d err=%v", n, err)
+	}
+	logs := h.repo.Logs()
+	found := false
+	for _, l := range logs {
+		if l.UserText == "费率多少" {
+			found = true
+		}
+		if strings.Contains(l.UserText, "这张已人工处理") {
+			t.Fatalf("quoted message should be dropped: %+v", logs)
+		}
+	}
+	if !found {
+		t.Fatalf("expected kept message in logs: %+v", logs)
 	}
 }

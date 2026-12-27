@@ -57,6 +57,14 @@ func TestParseClientFrameValues(t *testing.T) {
 	if h.ClientVersion != "1.0" || len(h.Groups) != 2 || h.Groups[0] != 1001 || h.Groups[1] != 1002 || h.AccountID != "" {
 		t.Fatalf("unexpected hello: %+v", h)
 	}
+	r = ParseClientFrame(`{"type":"hello","groups":[1001],"watchedGroups":[{"id":1001,"title":"无锡老司机"},{"id":1002,"title":"test"}]}`)
+	if !r.OK {
+		t.Fatalf("watched hello parse failed: %s", r.Code)
+	}
+	h = r.Frame.(*HelloFrame)
+	if len(h.Groups) != 2 || h.GroupTitles[1001] != "无锡老司机" || h.GroupTitles[1002] != "test" {
+		t.Fatalf("watched hello = %+v titles=%v", h, h.GroupTitles)
+	}
 	if h.FrameType() != "hello" {
 		t.Fatalf("FrameType = %q", h.FrameType())
 	}
@@ -131,7 +139,7 @@ func TestValidateGatewayEvent(t *testing.T) {
 		{map[string]any{"chatId": 1, "msgId": 1, "sender": map[string]any{"userId": "x"}}, "event.sender.userId 必须是数字"},
 		{map[string]any{"chatId": 1, "msgId": 1, "replyTo": "x"}, "event.replyTo 必须是对象或 null"},
 		{map[string]any{"chatId": 1, "msgId": 1, "replyTo": map[string]any{"msgId": 0}}, "event.replyTo.msgId 缺失"},
-		{map[string]any{"chatId": 1, "msgId": 1, "keyboard": "x"}, "event.keyboard 必须是字符串数组"},
+		{map[string]any{"chatId": 1, "msgId": 1, "keyboard": "x"}, "event.keyboard 必须是数组"},
 		{map[string]any{"chatId": 1, "msgId": 1, "media": "x"}, "event.media 必须是数组"},
 		{map[string]any{"chatId": 1, "msgId": 1, "media": []any{"x"}}, "event.media[] 必须是对象"},
 		{map[string]any{"chatId": 1, "msgId": 1, "media": []any{map[string]any{}}}, "event.media[].key 缺失"},
@@ -156,12 +164,13 @@ func TestValidateGatewayEvent(t *testing.T) {
 		"keyboard":  []any{"a", 1.0, "b"},
 		"media":     []any{map[string]any{"key": "m1", "width": 1280.0, "height": 960.0, "mime": "image/jpeg", "base64": "aGVsbG8="}, map[string]any{"key": "m2", "mime": ""}},
 		"accountId": "acc1",
+		"chatTitle": " 无锡老司机 ",
 	}
 	ge, msg := ValidateGatewayEvent(raw)
 	if msg != "" {
 		t.Fatalf("unexpected error: %s", msg)
 	}
-	if ge.ChatID != 1001 || ge.MsgID != 4242 || ge.MsgTsMs != 1700000000000 || ge.Text != "费率多少" || ge.AccountID != "acc1" {
+	if ge.ChatID != 1001 || ge.MsgID != 4242 || ge.MsgTsMs != 1700000000000 || ge.Text != "费率多少" || ge.AccountID != "acc1" || ge.ChatTitle != "无锡老司机" {
 		t.Fatalf("unexpected event: %+v", ge)
 	}
 	if ge.Sender == nil || ge.Sender.UserID != 777 || ge.Sender.Username != "seller" || ge.Sender.Name != "Ana" || ge.Sender.IsBot || ge.Sender.IsSelf {
@@ -172,6 +181,16 @@ func TestValidateGatewayEvent(t *testing.T) {
 	}
 	if len(ge.Keyboard) != 2 || ge.Keyboard[0] != "a" || ge.Keyboard[1] != "b" {
 		t.Fatalf("unexpected keyboard: %v", ge.Keyboard)
+	}
+	typed, msg := ValidateGatewayEvent(map[string]any{
+		"chatId": 1.0, "msgId": 2.0,
+		"keyboard": []any{map[string]any{"text": "打开", "type": "url"}, map[string]any{"text": "确认", "type": "callback"}},
+	})
+	if msg != "" {
+		t.Fatalf("typed keyboard: %s", msg)
+	}
+	if len(typed.KeyboardButtons) != 2 || typed.KeyboardButtons[0].Type != "url" || typed.KeyboardButtons[1].Text != "确认" {
+		t.Fatalf("typed buttons: %+v", typed.KeyboardButtons)
 	}
 	if len(ge.Media) != 2 || ge.Media[0].Base64 != "aGVsbG8=" || ge.Media[0].Width != 1280 || ge.Media[0].Mime != "image/jpeg" {
 		t.Fatalf("unexpected media: %+v", ge.Media)
@@ -201,7 +220,7 @@ func TestNormalizeMsgType(t *testing.T) {
 
 func TestToInboundEvent(t *testing.T) {
 	ge := GatewayEvent{
-		ChatID: 1001, MsgID: 4242, TopicRootID: 9, MsgTsMs: 0,
+		ChatID: 1001, ChatTitle: "无锡老司机", MsgID: 4242, TopicRootID: 9, MsgTsMs: 0,
 		Sender:   &GatewaySender{UserID: 777, Username: "u", Name: "n"},
 		ReplyTo:  &GatewayReplyTo{MsgID: 61001},
 		Media:    []GatewayMedia{{Key: "photo:1", Width: 1280, Height: 960}},
@@ -210,7 +229,7 @@ func TestToInboundEvent(t *testing.T) {
 	}
 	// msgType nil → text；msgTsMs 0 → now；sender 普通用户
 	ev := ToInboundEvent("acc1", "default", ge, 123456)
-	if ev.EventID != "acc1:1001:4242" || ev.TenantID != "default" || ev.AccountID != "acc1" || ev.GroupID != "1001" {
+	if ev.EventID != "acc1:1001:4242" || ev.TenantID != "default" || ev.AccountID != "acc1" || ev.GroupID != "1001" || ev.ChatTitle != "无锡老司机" {
 		t.Fatalf("unexpected event: %+v", ev)
 	}
 	if ev.MsgType != domain.MsgText || ev.SenderKind != domain.SenderUser || ev.FromBot || ev.IsOut || ev.MsgTsMs != 123456 {

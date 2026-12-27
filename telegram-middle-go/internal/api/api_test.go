@@ -55,12 +55,14 @@ func newAPITestApp(t *testing.T, o apiTestOpts) *apiTestHarness {
 	if o.policy != nil {
 		o.policy(&dp)
 	}
-	intake, err := service.NewIntakeService(service.IntakeOptions{Repo: r, Settings: settings, Pack: pack, Now: now, DefaultPolicy: &dp})
+	feed := service.NewLiveFeed(50)
+	stats := service.NewRuntimeStats(now)
+	intake, err := service.NewIntakeService(service.IntakeOptions{Repo: r, Settings: settings, Pack: pack, Now: now, DefaultPolicy: &dp, LiveFeed: feed, Stats: stats})
 	if err != nil {
 		t.Fatal(err)
 	}
 	outbound := service.NewOutboundService(r, &service.OutboundOptions{Now: now})
-	scheduler := service.NewSchedulerService(service.SchedulerOptions{Repo: r, Settings: settings, Pack: pack, Now: now})
+	scheduler := service.NewSchedulerService(service.SchedulerOptions{Repo: r, Settings: settings, Pack: pack, LiveFeed: feed, Now: now})
 	ks := &KillSwitch{}
 	srv := New(Deps{
 		Pack:          pack,
@@ -78,6 +80,8 @@ func newAPITestApp(t *testing.T, o apiTestOpts) *apiTestHarness {
 		Outbound:      outbound,
 		Scheduler:     scheduler,
 		Media:         media.NewMemoryStore(),
+		LiveFeed:      feed,
+		Stats:         stats,
 		Now:           now,
 	})
 	return &apiTestHarness{server: srv, clock: clk, repo: r, ks: ks}

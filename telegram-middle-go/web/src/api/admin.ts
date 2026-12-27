@@ -9,6 +9,9 @@ import type {
   AccountsResponse,
   AuditListParams,
   AuditListResponse,
+  BotReplyTimeoutResponse,
+  DebounceResponse,
+  OpsRolesResponse,
   FeaturesResponse,
   FeaturesUpdateInput,
   FeesResponse,
@@ -16,6 +19,7 @@ import type {
   GroupBulkFlagsResponse,
   GroupCreateInput,
   GroupListParams,
+  WatchedGroupListResponse,
   GroupListResponse,
   GroupPolicyInput,
   GroupResponse,
@@ -25,6 +29,9 @@ import type {
   KeywordGroupSaveInput,
   KeywordGroupsResponse,
   KillSwitchResponse,
+  LiveClickInput,
+  LiveClickResponse,
+  LiveMessageListResponse,
   LogListParams,
   LogListResponse,
   LoginInput,
@@ -33,6 +40,7 @@ import type {
   OutboundListResponse,
   OutboundRetryResponse,
   OverviewResponse,
+  RuntimeResponse,
   RateScope,
   RatesResponse,
   ReplyTemplateGetResponse,
@@ -84,6 +92,10 @@ export function getOverview(): Promise<OverviewResponse> {
   return get<OverviewResponse>(`${ADMIN}/overview`)
 }
 
+export function getRuntime(): Promise<RuntimeResponse> {
+  return get<RuntimeResponse>(`${ADMIN}/runtime`, undefined, { silent: true })
+}
+
 // ---------------- 系统（§5.1） ----------------
 
 export function setKillSwitch(enabled: boolean): Promise<KillSwitchResponse> {
@@ -122,6 +134,10 @@ export function listGroups(params: GroupListParams): Promise<GroupListResponse> 
   return get<GroupListResponse>(`${ADMIN}/groups`, { ...params })
 }
 
+export function listWatchedGroups(): Promise<WatchedGroupListResponse> {
+  return get<WatchedGroupListResponse>(`${ADMIN}/watched-groups`)
+}
+
 export function getGroup(chatId: number | string): Promise<GroupResponse> {
   return get<GroupResponse>(`${ADMIN}/groups/${encodeURIComponent(String(chatId))}`)
 }
@@ -154,6 +170,14 @@ export function listLogs(params: LogListParams): Promise<LogListResponse> {
   return get<LogListResponse>(`${ADMIN}/logs`, { ...params })
 }
 
+export function listLiveMessages(params?: { chat_id?: number; limit?: number }): Promise<LiveMessageListResponse> {
+  return get<LiveMessageListResponse>(`${ADMIN}/live-messages`, { ...(params ?? {}) })
+}
+
+export function clickLiveButton(input: LiveClickInput): Promise<LiveClickResponse> {
+  return post<LiveClickResponse>(`${ADMIN}/live-messages/click`, { ...input, actor: ACTOR })
+}
+
 // ---------------- 下行队列（§5.3） ----------------
 
 export function listOutbound(params: OutboundListParams): Promise<OutboundListResponse> {
@@ -180,6 +204,30 @@ export function getFeatures(): Promise<FeaturesResponse> {
 /** PUT /v1/admin/features；缺省 persist=true（有 PACK_DIR 时写回 config.json） */
 export function updateFeatures(input: FeaturesUpdateInput): Promise<FeaturesResponse> {
   return put<FeaturesResponse>(`${ADMIN}/features`, { persist: true, ...input, actor: ACTOR })
+}
+
+export function getDebounce(): Promise<DebounceResponse> {
+  return get<DebounceResponse>(`${ADMIN}/debounce`)
+}
+
+export function updateDebounce(seconds: number): Promise<DebounceResponse> {
+  return put<DebounceResponse>(`${ADMIN}/debounce`, { seconds, persist: true, actor: ACTOR })
+}
+
+export function getBotReplyTimeout(): Promise<BotReplyTimeoutResponse> {
+  return get<BotReplyTimeoutResponse>(`${ADMIN}/bot-reply-timeout`)
+}
+
+export function updateBotReplyTimeout(seconds: number): Promise<BotReplyTimeoutResponse> {
+  return put<BotReplyTimeoutResponse>(`${ADMIN}/bot-reply-timeout`, { seconds, persist: true, actor: ACTOR })
+}
+
+export function getOpsRoles(): Promise<OpsRolesResponse> {
+  return get<OpsRolesResponse>(`${ADMIN}/ops-roles`)
+}
+
+export function updateOpsRoles(input: OpsRolesResponse): Promise<OpsRolesResponse> {
+  return put<OpsRolesResponse>(`${ADMIN}/ops-roles`, { ...input, persist: true, actor: ACTOR })
 }
 
 // ---------------- 设置元信息（§5.1） ----------------
